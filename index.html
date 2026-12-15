@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Treadline</title>
+<meta name="claude:search" content="Treadline is a factory game made to be played while walking on a treadmill. You walk around a looped conveyor belt, and at each plot you pass you press a number key to build or fix a mine, smelter or assembler so orders get filled. The belt snakes across a painted factory floor as a closed space-filling curve, with a green pedestrian lane beside a black belt, and switches between an overhead map, a first-person walking view, and charts of what is on the belt and how fast each item is made and used. Tab opens a checklist for jotting ideas. An idle or automation game with almost no input, in the spirit of factory builders.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;600&family=Saira+Stencil+One&display=swap" rel="stylesheet">
+<style>
+/* One visual world: a factory floor plan seen from above. Poured concrete, a black rubber belt,
+   and the painted green pedestrian lane with yellow edges that the walker follows.
+   LAYOUT: stat strip, the loop (canvas), then "this plot" with four big keys beside the fix list. */
+:root{
+  color-scheme:dark;
+  --floor:#30363b; --floor2:#3a4147; --joint:#4b545c;
+  --ink:#f3f0e4; --dim:#aeb7bd;
+  --lane:#2c7a59; --haz:#f4c531;
+  --bad:#ff7350; --warn:#f0a23c; --ok:#74d391;
+  --display:"Saira Stencil One","Arial Black",Impact,sans-serif;
+  --body:"Barlow Semi Condensed","Arial Narrow",system-ui,sans-serif;
+}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--floor);color:var(--ink);font:19px/1.35 var(--body);display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 28px;padding:8px 18px;background:var(--floor2);border-bottom:3px solid var(--haz)}
+.brand{font:26px/1 var(--display);letter-spacing:.06em;color:var(--haz)}
+.stat{display:flex;align-items:baseline;gap:8px;color:var(--dim);font-size:16px;text-transform:uppercase;letter-spacing:.06em}
+.stat b{font:24px/1 var(--display);color:var(--ink);letter-spacing:.02em;font-variant-numeric:tabular-nums;text-transform:none}
+.stat b.walk{color:var(--ok)} .stat b.stop{color:var(--bad)}
+main{flex:1 1 0;position:relative;min-height:200px}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#toast{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);background:var(--haz);color:#1d1f21;font-weight:600;padding:6px 16px;border-radius:3px;max-width:90%;text-align:center}
+#toast:empty{display:none}
+#panel{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:14px;padding:12px 18px;background:var(--floor2);border-top:3px solid var(--joint)}
+h2{margin:0 0 2px;font:22px/1.1 var(--display);letter-spacing:.04em;text-wrap:balance}
+#hereStatus{margin:0 0 8px;color:var(--dim);min-height:1.35em}
+#hereStatus .bad{color:var(--bad)} #hereStatus .warn{color:var(--warn)} #hereStatus .ok{color:var(--ok)}
+#opts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.opt{display:flex;align-items:center;gap:10px;min-height:72px;padding:8px 12px;text-align:left;font:600 19px/1.15 var(--body);color:var(--ink);background:var(--floor);border:2px solid var(--joint);border-radius:4px;cursor:pointer}
+.opt:hover:not(:disabled),.opt:focus-visible{border-color:var(--haz);outline:none}
+.opt:disabled{cursor:default;color:var(--dim);border-style:dashed}
+.opt:disabled .key{background:var(--joint);color:var(--floor)}
+.key{flex:none;width:40px;height:40px;display:grid;place-items:center;background:var(--haz);color:#1d1f21;font:24px/1 var(--display);border-radius:3px}
+.opt small{display:block;font-weight:400;font-size:16px;color:var(--dim)}
+.opt small.cant{color:var(--bad)}
+#todoList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
+#todoList li{display:flex;gap:10px;align-items:baseline;padding:4px 10px;border-left:6px solid var(--joint);background:var(--floor)}
+#todoList li.s2{border-color:var(--bad)} #todoList li.s1{border-color:var(--warn)} #todoList li.tip{border-color:var(--haz)} #todoList li.fine{border-color:var(--ok);color:var(--dim)}
+#todoList .eta{flex:none;width:8.2em;font-variant-numeric:tabular-nums;color:var(--dim)}
+footer{display:flex;flex-wrap:wrap;gap:4px 22px;align-items:center;padding:6px 18px;font-size:15px;color:var(--dim);background:var(--floor)}
+footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joint);border-radius:3px;padding:0 6px}
+#view{margin-left:auto}
+#view,#ideasBtn,#moveBtn,#reset{font:15px var(--body);color:var(--dim);background:none;border:1px solid var(--joint);border-radius:3px;padding:2px 10px;cursor:pointer}
+#reset:hover,#reset:focus-visible{color:var(--ink);border-color:var(--bad);outline:none}
+#view:hover,#view:focus-visible,#ideasBtn:hover,#ideasBtn:focus-visible,#moveBtn:hover,#moveBtn:focus-visible{color:var(--ink);border-color:var(--haz);outline:none}
+[hidden]{display:none!important}
+#move textarea{width:100%;height:74px;font:13px/1.3 ui-monospace,monospace;color:var(--ink);background:var(--floor);border:2px solid var(--joint);border-radius:3px;padding:6px;resize:none}
+#move textarea:focus{outline:none;border-color:var(--haz)}
+#move button{align-self:flex-start;font:600 17px var(--body);color:#1d1f21;background:var(--haz);border:0;border-radius:3px;padding:6px 14px;cursor:pointer}
+#move button:focus-visible{outline:2px solid var(--ink)}
+#ideas,#move{position:absolute;top:12px;right:12px;width:min(540px,calc(100% - 24px));max-height:calc(100% - 24px);display:flex;flex-direction:column;gap:8px;padding:14px 16px;background:var(--floor2);border:2px solid var(--haz);border-radius:4px}
+#ideas p,#move p{margin:0;color:var(--dim);font-size:16px}
+#ideaText{width:100%;font:20px var(--body);color:var(--ink);background:var(--floor);border:2px solid var(--joint);border-radius:3px;padding:8px 10px}
+#ideaText:focus{outline:none;border-color:var(--haz)}
+#ideaList{list-style:none;margin:0;padding:0;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
+#ideaList li{display:flex;gap:10px;align-items:flex-start;padding:5px 8px;background:var(--floor)}
+#ideaList label{flex:1;display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+#ideaList input{width:20px;height:20px;margin:3px 0 0;accent-color:var(--haz);flex:none}
+#ideaList li.done span{color:var(--dim);text-decoration:line-through}
+#ideaList button{flex:none;font:15px var(--body);color:var(--dim);background:none;border:1px solid var(--joint);border-radius:3px;padding:1px 8px;cursor:pointer}
+#ideaList button:hover,#ideaList button:focus-visible{color:var(--ink);border-color:var(--bad);outline:none}
+@media (max-width:820px){#panel{grid-template-columns:1fr}#opts{grid-template-columns:repeat(2,minmax(0,1fr))}body{overflow:auto}main{flex:none;height:300px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">TREADLINE</div>
+  <div class="stat">Credits <b id="sCredits">$0</b></div>
+  <div class="stat">This session <b id="sSession">0.00 mi</b></div>
+  <div class="stat">All time <b id="sTotal">0.0 mi</b></div>
+  <div class="stat">Pace <b id="sPace">3.0 mph</b></div>
+  <div class="stat"><b id="sState" class="stop">STOPPED</b></div>
+</header>
+<main>
+  <canvas id="cv" aria-label="The factory loop seen from above"></canvas>
+  <div id="toast" role="status"></div>
+  <div id="move" hidden>
+    <h2>Move this factory to another copy of the page</h2>
+    <p>1. In the copy you are leaving, copy this text. It holds the factory, and any ideas and sessions kept only in that browser.</p>
+    <textarea id="moveOut" readonly aria-label="This factory as text"></textarea>
+    <button id="moveCopy" type="button">Copy it</button>
+    <p>2. In the copy you are moving to, paste it here and load it. That replaces the factory there.</p>
+    <textarea id="moveIn" aria-label="Paste a factory here"></textarea>
+    <button id="moveLoad" type="button">Load the pasted factory</button>
+    <p id="moveMsg" role="status">Esc closes this.</p>
+  </div>
+  <div id="ideas" hidden>
+    <h2>Ideas for after the walk</h2>
+    <input id="ideaText" type="text" maxlength="300" autocomplete="off" placeholder="One sentence, then Enter" aria-label="New idea">
+    <p id="ideaNote">Enter saves it. Esc or Tab closes this.</p>
+    <ul id="ideaList"></ul>
+  </div>
+</main>
+<section id="panel">
+  <div>
+    <h2 id="hereTitle">Plot</h2>
+    <p id="hereStatus"></p>
+    <div id="opts"></div>
+  </div>
+  <div>
+    <h2>Next fixes</h2>
+    <ol id="todoList"></ol>
+  </div>
+</section>
+<footer>
+  <span><kbd>Space</kbd> start or stop walking</span>
+  <span><kbd>&rarr;</kbd> walk with the belt <kbd>&larr;</kbd> walk against it</span>
+  <span><kbd>1</kbd>&ndash;<kbd>4</kbd> choose <kbd>Esc</kbd> back</span>
+  <span><kbd>-</kbd> <kbd>=</kbd> match your treadmill speed</span>
+  <span><kbd>T</kbd> 4&times; desk-test speed</span>
+  <span><kbd>V</kbd> switch view</span>
+  <span><kbd>Tab</kbd> jot an idea</span>
+  <button id="view" type="button">Switch view</button>
+  <button id="ideasBtn" type="button">Ideas</button>
+  <button id="moveBtn" type="button">Move factory</button>
+  <button id="reset" type="button">New factory</button>
+</footer>
+<script>
+'use strict';
+/* ---------- rules ---------- */
+const SPACING = 20, K = 4, BELT_DT = 0.5, OUTCAP = 4, MAXSLOTS = 40, SAVE_KEY = 'treadline-v1';
+const MINE_TIME = 6, LVL = [0, 1, 1.6, 2.5], UPMULT = [0, 0, 1.5, 3];
+const COST = { mine: 40, smelter: 50, assembler: 80 };
+const TYPE = { mine: 'mine', smelter: 'smelter', assembler: 'assembler', hq: 'depot' };
+const ITEMS = {
+  ore:     { name: 'iron ore',     c: '#7c95b4', shape: 'circle',  value: 0 },
+  cuore:   { name: 'copper ore',   c: '#c8703a', shape: 'circle',  value: 0 },
+  plate:   { name: 'iron plate',   c: '#dde7f2', shape: 'square',  value: 2 },
+  cuplate: { name: 'copper plate', c: '#f5a96a', shape: 'square',  value: 2 },
+  gear:    { name: 'gear',         c: '#9fb4cc', shape: 'hex',     value: 6 },
+  wire:    { name: 'wire',         c: '#ffbd4a', shape: 'diamond', value: 1 },
+  circuit: { name: 'circuit',      c: '#62c98a', shape: 'chip',    value: 12 },
+  motor:   { name: 'motor',        c: '#c9a0f2', shape: 'ring',    value: 35 },
+};
+const RECIPES = {
+  plate:   { in: { ore: 1 },             n: 1, time: 6,  by: 'smelter',   unlock: 0 },
+  cuplate: { in: { cuore: 1 },           n: 1, time: 6,  by: 'smelter',   unlock: 2 },
+  gear:    { in: { plate: 2 },           n: 1, time: 8,  by: 'assembler', unlock: 1 },
+  wire:    { in: { cuplate: 1 },         n: 2, time: 4,  by: 'assembler', unlock: 2 },
+  circuit: { in: { plate: 1, wire: 2 },  n: 1, time: 10, by: 'assembler', unlock: 3 },
+  motor:   { in: { gear: 1, circuit: 1 },n: 1, time: 16, by: 'assembler', unlock: 4 },
+};
+const ORDERS = [
+  { item: 'plate', need: 20, reward: 80 },
+  { item: 'gear', need: 20, reward: 150 },
+  { item: 'wire', need: 40, reward: 150 },
+  { item: 'circuit', need: 25, reward: 300 },
+  { item: 'motor', need: 20, reward: 600 },
+];
+const mod = (a, n) => ((a % n) + n) % n;
+const pl = it => /ore$|^wire$/.test(it) ? ITEMS[it].name : ITEMS[it].name + 's';
+const cap = s => s[0].toUpperCase() + s.slice(1);
+
+function orderAt(idx) {
+  if (idx < ORDERS.length) return { idx, have: 0, ...ORDERS[idx] };
+  const k = idx - ORDERS.length, item = ['gear', 'circuit', 'motor'][k % 3];
+  const need = Math.round(25 * Math.pow(1.3, Math.floor(k / 3) + 1));
+  return { idx, have: 0, item, need, reward: need * ITEMS[item].value * 2 };
+}
+function mk(type, recipe) {
+  return { type, level: 1, recipe: recipe || null, inb: {}, outb: 0, prog: 0, crafting: false, bad: 0, state: 'idle', miss: '', held: false };
+}
+function newGame() {
+  const slots = [];
+  for (let i = 0; i < 12; i++) slots.push({ terrain: null, amount: 0, prospects: 0, m: null });
+  const dep = (i, t, a) => { slots[i].terrain = t; slots[i].amount = a; };
+  dep(2, 'ore', 80); dep(5, 'cuore', 80); dep(8, 'ore', 80); dep(10, 'cuore', 60);
+  slots[0].m = mk('hq'); slots[2].m = mk('mine');
+  return { v: 1, slots, belt: Array(12 * K).fill(null), beltT: 0, pos: 0, dir: 1, credits: 100,
+    walked: 0, walkAcc: 0, t: 0, order: orderAt(0), ext: 0, mph: 3, scrapped: 0 };
+}
+
+let S = null;
+const ui = { sub: null, lastSel: -1, paused: true, fast: false, msg: '', msgT: 0, session: 0, armed: 0 };
+const loopLen = () => S.slots.length * SPACING;
+const sel = () => mod(Math.round(S.pos / SPACING), S.slots.length);
+const outOf = sl => sl.m.type === 'mine' ? sl.terrain : sl.m.recipe;
+function flash(t) { ui.msg = t; ui.msgT = Date.now(); }
+
+/* ---------- simulation ---------- */
+function deliver() {
+  const o = S.order;
+  o.have++; S.credits += ITEMS[o.item].value;
+  if (o.have >= o.need) {
+    S.credits += o.reward;
+    flash(`Order ${o.idx + 1} filled: ${o.need} ${pl(o.item)}. Bonus $${o.reward}.`);
+    S.order = orderAt(o.idx + 1);
+  }
+}
+const BUCKET = 30, KEEP = 40, QMAX = 4;
+function quotaNow(lvl) { return Math.max(5, Math.floor(S.belt.length * (0.1 + 0.05 * (lvl == null ? S.qlvl || 0 : lvl)))); }
+function stats() { if (!S.stats) S.stats = { acc: 0, made: {}, used: {}, hist: [] }; return S.stats; }
+function tally(kind, it) { const st = stats(); st[kind][it] = (st[kind][it] || 0) + 1; }
+function beltStep() {
+  const b = S.belt, C = b.length;
+  b.unshift(b.pop());
+  const cnt = {}; let full = 0;
+  for (const it of b) if (it) { cnt[it] = (cnt[it] || 0) + 1; full++; }
+  const quota = quotaNow();
+  for (let si = 0; si < S.slots.length; si++) {
+    const sl = S.slots[si], m = sl.m; if (!m) continue;
+    const c = si * K; let it = b[c];
+    if (m.type === 'hq') {
+      if (it && it === S.order.item) { b[c] = null; full--; tally('used', it); deliver(); }
+      else if (it && full >= C * 0.9) { b[c] = null; full--; tally('used', it); if (!S.scrapped++) flash('The belt is jammed. The depot is scrapping the overflow.'); }
+      continue;
+    }
+    const r = m.type === 'mine' ? null : RECIPES[m.recipe];
+    if (it && r && r.in[it] && (m.inb[it] || 0) < r.in[it] * 2) {
+      m.inb[it] = (m.inb[it] || 0) + 1; b[c] = null; cnt[it]--; full--; tally('used', it); it = null;
+    }
+    if (!it && m.outb > 0) {
+      const out = outOf(sl);
+      if ((cnt[out] || 0) < (m.cap ? Math.min(m.cap, quota) : quota)) { tally('made', out); b[c] = out; cnt[out] = (cnt[out] || 0) + 1; full++; m.outb--; m.held = false; }
+      else m.held = true;
+    }
+  }
+}
+function tickMachine(sl, dt) {
+  const m = sl.m; if (!m || m.type === 'hq') return;
+  const sp = LVL[m.level];
+  if (m.type === 'mine') {
+    if (sl.amount <= 0) m.state = 'depleted';
+    else if (m.outb >= OUTCAP) m.state = 'full';
+    else { m.state = 'working'; m.prog += dt * sp / MINE_TIME; if (m.prog >= 1) { m.prog = 0; m.outb++; sl.amount--; } }
+  } else {
+    const r = RECIPES[m.recipe];
+    if (!m.crafting) {
+      const miss = Object.keys(r.in).filter(i => (m.inb[i] || 0) < r.in[i]);
+      if (m.outb + r.n > OUTCAP) m.state = 'full';
+      else if (miss.length) { m.state = 'starved'; m.miss = miss.map(i => ITEMS[i].name).join(' and '); }
+      else { for (const i in r.in) m.inb[i] -= r.in[i]; m.crafting = true; m.prog = 0; }
+    }
+    if (m.crafting) {
+      m.state = 'working'; m.prog += dt * sp / r.time;
+      if (m.prog >= 1) { m.prog = 0; m.crafting = false; m.outb += r.n; }
+    }
+  }
+  m.bad = m.state === 'starved' ? m.bad + dt : 0;
+}
+function advance(dt) {
+  const d = S.mph * 0.44704 * dt;
+  S.pos = mod(S.pos + S.dir * d, loopLen());
+  S.walked += d; ui.session += d; S.walkAcc += d; S.t += dt;
+  while (S.walkAcc >= 10) { S.walkAcc -= 10; S.credits++; }
+  for (const sl of S.slots) tickMachine(sl, dt);
+  S.beltT += dt;
+  const st = stats(); st.acc += dt;
+  if (st.acc >= BUCKET) { st.acc -= BUCKET; st.hist.push({ made: st.made, used: st.used }); if (st.hist.length > KEEP) st.hist.shift(); st.made = {}; st.used = {}; }
+  while (S.beltT >= BELT_DT) { S.beltT -= BELT_DT; beltStep(); }
+}
+
+/* ---------- advice ---------- */
+function produces(item) {
+  return S.slots.some(sl => sl.m && (sl.m.type === 'mine' ? sl.terrain === item && sl.amount > 0 : sl.m.recipe === item));
+}
+function advise() {
+  const seen = new Set();
+  const walk = item => {
+    if (seen.has(item)) return null; seen.add(item);
+    if (!produces(item)) return item;
+    const r = RECIPES[item]; if (!r) return null;
+    for (const i in r.in) { const x = walk(i); if (x) return x; }
+    return null;
+  };
+  const miss = walk(S.order.item);
+  if (!miss) return null;
+  if (!RECIPES[miss]) return `Nothing is mining ${ITEMS[miss].name}. Build a mine on a ${ITEMS[miss].name} deposit.`;
+  return `Nothing makes ${pl(miss)}. Build ${RECIPES[miss].by === 'smelter' ? 'a smelter' : 'an assembler'} for them on an empty plot.`;
+}
+function todos() {
+  const L = loopLen(), out = [];
+  S.slots.forEach((sl, si) => {
+    const m = sl.m; if (!m) return;
+    let text = null, sev = 0;
+    if (m.type === 'mine' && sl.amount <= 0) { text = 'Mine ran dry. Prospect deeper or demolish it.'; sev = 2; }
+    else if (m.type === 'mine' && sl.amount <= 15) { text = `Deposit nearly empty, ${sl.amount} left.`; sev = 1; }
+    else if (m.state === 'starved' && m.bad >= 30) { text = `${cap(TYPE[m.type])} for ${pl(m.recipe)} is starved of ${m.miss}.`; sev = 2; }
+    if (!text) return;
+    const fwd = mod((si * SPACING - S.pos) * S.dir, L), back = L - fwd;
+    out.push({ si, text, sev, fwd, back, d: Math.min(fwd, back) });
+  });
+  return out.sort((a, b) => a.d - b.d);
+}
+
+/* ---------- choices at the plot you are passing ---------- */
+const lockNote = r => S.order.idx >= RECIPES[r].unlock ? null : `Unlocks at order ${RECIPES[r].unlock + 1}`;
+const opt = (label, cost, run, lock) => ({ label, cost: cost || 0, run, lock: lock || null });
+function setRecipe(m, r) { m.recipe = r; m.inb = {}; m.outb = 0; m.prog = 0; m.crafting = false; m.bad = 0; }
+function extend() {
+  const k = S.ext++, add = [0, 1, 2, 3].map(() => ({ terrain: null, amount: 0, prospects: 0, m: null }));
+  add[1].terrain = 'ore'; add[1].amount = 120 + 20 * k;
+  if (k % 2 === 0) { add[3].terrain = 'cuore'; add[3].amount = 100; }
+  S.slots.push(...add);
+  for (let i = 0; i < 4 * K; i++) S.belt.push(null);
+  flash(S.slots.length > 16 && S.slots.length <= 20 ? 'Loop extended. The track folds into a tighter curve.' : 'Loop extended. Four new plots, just before the depot.');
+}
+function menu() {
+  const si = sel(), sl = S.slots[si], m = sl.m;
+  if (ui.sub === 'demo' && m && m.type !== 'hq') {
+    const refund = Math.round(COST[m.type] / 2);
+    return { title: `Demolish this ${TYPE[m.type]}?`, opts: [
+      opt(`Yes, demolish it <small>Refund $${refund}</small>`, 0, () => { S.credits += refund; sl.m = null; }),
+      opt('No, keep it', 0, () => {}) ] };
+  }
+  if (ui.sub === 'asm' && (!m || m.type === 'assembler') && !(sl.terrain && !m)) {
+    return { title: m ? 'Change what this assembler makes' : 'Build an assembler that makes', opts:
+      ['gear', 'wire', 'circuit', 'motor'].map(r => opt(cap(pl(r)), m ? 0 : COST.assembler,
+        () => { if (m) setRecipe(m, r); else sl.m = mk('assembler', r); },
+        lockNote(r) || (m && m.recipe === r ? 'Making these now' : null))) };
+  }
+  if (ui.sub === 'cap' && m && m.type !== 'hq') {
+    const q = quotaNow(), cur = Math.min(m.cap || q, q), stay = o => (o.stay = true, o);
+    return { title: `This ${TYPE[m.type]} stops adding at ${cur} ${pl(outOf(sl))} on the belt`, opts: [
+      stay(opt(`Lower its limit to ${cur - 1}`, 0, () => { m.cap = cur - 1; }, cur <= 1 ? 'Already at 1' : null)),
+      stay(opt(`Raise its limit to ${cur + 1}`, 0, () => { m.cap = cur + 1 >= q ? null : cur + 1; }, cur >= q ? `The belt limit is ${q}. Raise that at the depot.` : null)),
+      opt('Follow the belt limit', 0, () => { m.cap = null; }, m.cap ? null : 'Following it now') ] };
+  }
+  if (!m) {
+    if (sl.terrain) return { title: `Plot ${si + 1}: ${ITEMS[sl.terrain].name} deposit`, opts: [opt('Build a mine', COST.mine, () => { sl.m = mk('mine'); })] };
+    return { title: `Plot ${si + 1}: empty`, opts: [
+      opt('Smelter for iron plates', COST.smelter, () => { sl.m = mk('smelter', 'plate'); }),
+      opt('Smelter for copper plates', COST.smelter, () => { sl.m = mk('smelter', 'cuplate'); }, lockNote('cuplate')),
+      { label: `Assembler&hellip; <small>$${COST.assembler}, pick a product</small>`, cost: 0, sub: 'asm', lock: lockNote('gear') } ] };
+  }
+  if (m.type === 'hq') return { title: `Plot ${si + 1}: depot`, opts: [
+    opt('Extend the loop by 4 plots', 150 + 100 * S.ext, extend, S.slots.length >= MAXSLOTS ? 'The loop is at full size' : null),
+    (S.qlvl || 0) >= QMAX ? opt('Raise the belt limit', 0, () => {}, `At its highest, ${quotaNow()} of each item`)
+      : opt(`Raise the belt limit <small>from ${quotaNow()} to ${quotaNow((S.qlvl || 0) + 1)} of each item</small>`, 100 + 100 * (S.qlvl || 0), () => { S.qlvl = (S.qlvl || 0) + 1; }) ] };
+  const up = m.level < 3
+    ? opt(`Upgrade to level ${m.level + 1}`, Math.round(COST[m.type] * UPMULT[m.level + 1]), () => { m.level++; })
+    : opt('Upgrade', 0, () => {}, 'Already at top level');
+  const demo = { label: 'Demolish&hellip;', cost: 0, sub: 'demo' };
+  const q = quotaNow(), lim = { label: `Output limit&hellip; <small>${m.cap && m.cap < q ? 'its own, ' + m.cap : 'belt limit, ' + q}</small>`, cost: 0, sub: 'cap' };
+  const title = `Plot ${si + 1}: ${TYPE[m.type]}, level ${m.level}`;
+  if (m.type === 'mine') return { title, opts: [up,
+    opt(`Prospect deeper <small>80 more ${ITEMS[sl.terrain].name}</small>`, 50 + 30 * sl.prospects, () => { sl.amount += 80; sl.prospects++; }), demo, lim] };
+  if (m.type === 'smelter') {
+    const other = m.recipe === 'plate' ? 'cuplate' : 'plate';
+    return { title, opts: [up, opt(`Switch to ${pl(other)}`, 0, () => setRecipe(m, other), lockNote(other)), demo, lim] };
+  }
+  return { title, opts: [up, { label: 'Change product&hellip;', cost: 0, sub: 'asm' }, demo, lim] };
+}
+function choose(i) {
+  const o = menu().opts[i];
+  if (!o || o.lock) return;
+  if (o.sub) { ui.sub = o.sub; return; }
+  if (S.credits < o.cost) { flash(`That costs $${o.cost}. You have $${S.credits}. Keep walking.`); return; }
+  S.credits -= o.cost; o.run(); if (!o.stay) ui.sub = null; save();
+}
+function statusLine() {
+  const sl = S.slots[sel()], m = sl.m;
+  if (!m) return sl.terrain ? `${sl.amount} ${ITEMS[sl.terrain].name} in the ground.` : 'Nothing built here.';
+  if (m.type === 'hq') return `Order ${S.order.idx + 1}: ${S.order.have} of ${S.order.need} ${pl(S.order.item)} delivered. Bonus $${S.order.reward}.`;
+  const what = m.type === 'mine' ? `${cap(ITEMS[sl.terrain].name)}, ${sl.amount} left in the ground. ` : `Makes ${pl(m.recipe)}. `;
+  const st = m.state === 'working' ? '<span class="ok">Running.</span>'
+    : m.state === 'starved' ? `<span class="${m.bad >= 30 ? 'bad' : 'warn'}">Waiting for ${m.miss}.</span>`
+    : m.state === 'depleted' ? '<span class="bad">Ran dry.</span>'
+    : m.state === 'full' ? `<span class="warn">Output is full. The belt already carries ${m.cap && m.cap < quotaNow() ? 'its own limit of ' + m.cap : 'the limit'}.</span>` : '';
+  return what + st;
+}
+
+/* ---------- saving ---------- */
+function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {} }
+function load() { try { const d = JSON.parse(localStorage.getItem(SAVE_KEY)); return d && d.v === 1 && Array.isArray(d.slots) ? d : null; } catch (e) { return null; } }
+
+/* ---------- drawing ---------- */
+let cv, ctx, css = {};
+// The loop is drawn as a Moore curve, the closed cousin of the Hilbert curve. It folds one
+// level deeper (4x4 grid to 8x8) once the loop outgrows 16 plots.
+const mooreCache = {};
+function moore(k) {
+  if (mooreCache[k]) return mooreCache[k];
+  let t = 'LFL+F+LFL';
+  for (let i = 0; i < k; i++) t = t.replace(/[LR]/g, ch => ch === 'L' ? '-RF+LFL+FR-' : '+LF-RFR-FL+');
+  let x = 0, y = 0, dx = 0, dy = -1, pts = [[0, 0]];
+  for (const ch of t) {
+    if (ch === 'F') { x += dx; y += dy; pts.push([x, y]); }
+    else if (ch === '+') [dx, dy] = [-dy, dx];
+    else if (ch === '-') [dx, dy] = [dy, -dx];
+  }
+  const mx = Math.min(...pts.map(q => q[0])), my = Math.min(...pts.map(q => q[1]));
+  pts = pts.map(q => [q[0] - mx, q[1] - my]);
+  let area = 0;
+  pts.forEach((q, i) => { const r = pts[(i + 1) % pts.length]; area += q[0] * r[1] - r[0] * q[1]; });
+  if (area < 0) pts.reverse();                       // clockwise on screen, so "outside" is to the left of travel
+  let s0 = 0;
+  pts.forEach((q, i) => { if (q[1] < pts[s0][1] || (q[1] === pts[s0][1] && q[0] < pts[s0][0])) s0 = i; });
+  return mooreCache[k] = pts.slice(s0).concat(pts.slice(0, s0));
+}
+let gCache = null;
+function geom() {
+  const w = cv.clientWidth, h = cv.clientHeight, k = S.slots.length > 16 ? 2 : 1, key = `${w}x${h}x${k}`;
+  if (gCache && gCache.key === key) return gCache;
+  const grid = moore(k), n = grid.length, G = (2 << k) - 1;
+  const rough = Math.min((h - 56) / (G + 1.6), w / (G + 1.6)), mar = Math.min(66, rough * 0.8);
+  const left = mar + 18, top = 54 + mar, sx = (w - 2 * mar - 36) / G, sy = (h - top - mar - 4) / G, cell = Math.min(sx, sy);
+  const LANE = Math.min(30, cell * 0.26), r = Math.min(cell / 2, Math.max(LANE + 5, cell * 0.36));
+  const V = grid.map(q => [left + q[0] * sx, top + q[1] * sy]), els = [];
+  const line = (x1, y1, x2, y2) => { const len = Math.hypot(x2 - x1, y2 - y1); if (len > 0.01) els.push({ x: x1, y: y1, tx: (x2 - x1) / len, ty: (y2 - y1) / len, len }); };
+  for (let i = 0; i < n; i++) {
+    const v = V[i], pv = V[(i + n - 1) % n], nx = V[(i + 1) % n];
+    const la = Math.hypot(v[0] - pv[0], v[1] - pv[1]), lb = Math.hypot(nx[0] - v[0], nx[1] - v[1]);
+    const ax = (v[0] - pv[0]) / la, ay = (v[1] - pv[1]) / la, bx = (nx[0] - v[0]) / lb, by = (nx[1] - v[1]) / lb;
+    const turn = ax * by - ay * bx;
+    if (Math.abs(turn) < 0.5) { line(v[0] - ax * la / 2, v[1] - ay * la / 2, v[0] + bx * lb / 2, v[1] + by * lb / 2); continue; }
+    line(v[0] - ax * la / 2, v[1] - ay * la / 2, v[0] - ax * r, v[1] - ay * r);
+    els.push({ arc: true, cx: v[0] - ax * r + bx * r, cy: v[1] - ay * r + by * r, a0: Math.atan2(-by, -bx), sw: Math.sign(turn) * Math.PI / 2, r, len: r * Math.PI / 2 });
+    line(v[0] + bx * r, v[1] + by * r, v[0] + bx * lb / 2, v[1] + by * lb / 2);
+  }
+  let P = 0; for (const e of els) { e.d0 = P; P += e.len; }
+  return gCache = { key, w, h, els, P, cell, LANE, bw: Math.min(20, cell * 0.24) };
+}
+function onEl(e, t) {
+  if (!e.arc) return { x: e.x + e.tx * e.len * t, y: e.y + e.ty * e.len * t, nx: e.ty, ny: -e.tx };
+  const a = e.a0 + e.sw * t, sg = Math.sign(e.sw), tx = -Math.sin(a) * sg, ty = Math.cos(a) * sg;
+  return { x: e.cx + e.r * Math.cos(a), y: e.cy + e.r * Math.sin(a), nx: ty, ny: -tx };
+}
+function at(g, u) {
+  const d = mod(u, 1) * g.P;
+  let lo = 0, hi = g.els.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (g.els[mid].d0 <= d) lo = mid; else hi = mid - 1; }
+  const e = g.els[lo];
+  return onEl(e, Math.min(1, (d - e.d0) / e.len));
+}
+function trace(g, off) {
+  ctx.beginPath();
+  g.els.forEach((e, i) => {
+    const steps = e.arc ? 8 : 1;
+    for (let j = i ? 1 : 0; j <= steps; j++) { const q = onEl(e, j / steps); ctx[i || j ? 'lineTo' : 'moveTo'](q.x + q.nx * off, q.y + q.ny * off); }
+  });
+  ctx.closePath();
+}
+function drawItem(item, x, y, s) {
+  const it = ITEMS[item];
+  ctx.fillStyle = it.c; ctx.strokeStyle = '#14171a'; ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  if (it.shape === 'circle') ctx.arc(x, y, s, 0, 7);
+  else if (it.shape === 'square' || it.shape === 'chip') ctx.rect(x - s, y - s, 2 * s, 2 * s);
+  else if (it.shape === 'diamond') { ctx.moveTo(x, y - s * 1.25); ctx.lineTo(x + s * 1.25, y); ctx.lineTo(x, y + s * 1.25); ctx.lineTo(x - s * 1.25, y); ctx.closePath(); }
+  else if (it.shape === 'hex') { for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx[i ? 'lineTo' : 'moveTo'](x + s * 1.15 * Math.cos(a), y + s * 1.15 * Math.sin(a)); } ctx.closePath(); }
+  else ctx.arc(x, y, s * 1.2, 0, 7);
+  ctx.fill(); ctx.stroke();
+  if (it.shape === 'ring' || it.shape === 'hex' || it.shape === 'chip') {
+    ctx.fillStyle = '#14171a'; ctx.beginPath(); ctx.arc(x, y, s * 0.42, 0, 7); ctx.fill();
+  }
+}
+function draw() {
+  const dpr = window.devicePixelRatio || 1, g = geom();
+  if (cv.width !== Math.round(g.w * dpr) || cv.height !== Math.round(g.h * dpr)) { cv.width = Math.round(g.w * dpr); cv.height = Math.round(g.h * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = css.floor; ctx.fillRect(0, 0, g.w, g.h);
+  ctx.lineJoin = 'round'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const N = S.slots.length, C = S.belt.length, LANE = g.LANE, bw = g.bw, here = sel();
+  // pedestrian lane, painted green with yellow edges
+  trace(g, -LANE); ctx.strokeStyle = css.haz; ctx.lineWidth = LANE * 0.87; ctx.stroke();
+  trace(g, -LANE); ctx.strokeStyle = css.lane; ctx.lineWidth = LANE * 0.67; ctx.stroke();
+  // belt
+  trace(g, 0); ctx.strokeStyle = '#15181b'; ctx.lineWidth = bw; ctx.stroke();
+  const phase = S.beltT / BELT_DT;
+  ctx.strokeStyle = '#2b3136'; ctx.lineWidth = 2;
+  for (let i = 0; i < C; i++) {
+    const p = at(g, (i + phase + 0.5) / C);
+    ctx.beginPath(); ctx.moveTo(p.x - p.nx * bw * 0.4, p.y - p.ny * bw * 0.4); ctx.lineTo(p.x + p.nx * bw * 0.4, p.y + p.ny * bw * 0.4); ctx.stroke();
+  }
+  for (let i = 0; i < C; i++) if (S.belt[i]) { const p = at(g, (i + phase) / C); drawItem(S.belt[i], p.x, p.y, bw * 0.28); }
+  // plots
+  const bs = Math.max(20, Math.min(46, g.P / N * 0.7, g.cell * 0.42)), off = bw / 2 + 8 + bs / 2;
+  S.slots.forEach((sl, si) => {
+    const p = at(g, si / N), x = p.x + p.nx * off, y = p.y + p.ny * off, m = sl.m;
+    if (sl.terrain) {
+      ctx.globalAlpha = sl.amount > 0 ? 0.38 : 0.12; ctx.fillStyle = ITEMS[sl.terrain].c;
+      ctx.beginPath(); ctx.arc(x, y, bs * 0.78, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+    }
+    ctx.strokeStyle = css.joint; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(p.x + p.nx * bw / 2, p.y + p.ny * bw / 2); ctx.lineTo(p.x + p.nx * (bw / 2 + 8), p.y + p.ny * (bw / 2 + 8)); ctx.stroke();
+    if (!m) {
+      ctx.setLineDash([5, 5]); ctx.strokeStyle = css.joint; ctx.lineWidth = 2;
+      ctx.strokeRect(x - bs / 2, y - bs / 2, bs, bs); ctx.setLineDash([]);
+      if (sl.terrain) { ctx.fillStyle = css.ink; ctx.font = `600 ${Math.round(bs * 0.36)}px ${css.body}`; ctx.fillText(sl.amount, x, y); }
+    } else {
+      const edge = edgeOf(m), trouble = edge === css.bad;
+      ctx.fillStyle = m.type === 'hq' ? '#4a4320' : css.floor2; ctx.fillRect(x - bs / 2, y - bs / 2, bs, bs);
+      if (m.type !== 'hq' && m.state === 'working') { ctx.fillStyle = 'rgba(116,211,145,.28)'; ctx.fillRect(x - bs / 2, y + bs / 2 - bs * m.prog, bs, bs * m.prog); }
+      ctx.strokeStyle = edge; ctx.lineWidth = trouble ? 4 : 3; ctx.strokeRect(x - bs / 2, y - bs / 2, bs, bs);
+      ctx.fillStyle = css.ink; ctx.font = `${Math.round(bs * 0.4)}px ${css.display}`;
+      ctx.fillText({ mine: 'M', smelter: 'S', assembler: 'A', hq: 'D' }[m.type], x - bs * 0.2, y - bs * 0.14);
+      drawItem(m.type === 'hq' ? S.order.item : outOf(sl), x + bs * 0.22, y - bs * 0.16, bs * 0.13);
+      if (m.type !== 'hq') for (let l = 0; l < 3; l++) {
+        ctx.fillStyle = l < m.level ? css.haz : css.joint;
+        ctx.fillRect(x - bs * 0.36 + l * bs * 0.26, y + bs * 0.24, bs * 0.2, bs * 0.1);
+      }
+    }
+    if (si === here) {
+      const b = bs / 2 + 6, c = Math.min(10, bs * 0.3); ctx.strokeStyle = css.haz; ctx.lineWidth = 4; ctx.beginPath();
+      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { ctx.moveTo(x + sx * b, y + sy * (b - c)); ctx.lineTo(x + sx * b, y + sy * b); ctx.lineTo(x + sx * (b - c), y + sy * b); }
+      ctx.stroke();
+    }
+  });
+  // walker
+  const wp = at(g, S.pos / loopLen()), wx = wp.x - wp.nx * LANE, wy = wp.y - wp.ny * LANE, wr = Math.max(6, Math.min(10, LANE * 0.42));
+  const tx = -wp.ny * S.dir, ty = wp.nx * S.dir;
+  ctx.fillStyle = css.haz; ctx.strokeStyle = '#14171a'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(wx + tx * wr * 1.9, wy + ty * wr * 1.9); ctx.lineTo(wx - ty * wr * 0.9, wy + tx * wr * 0.9); ctx.lineTo(wx + ty * wr * 0.9, wy - tx * wr * 0.9); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(wx, wy, wr, 0, 7); ctx.fill(); ctx.stroke();
+  // the order, on a banner across the top
+  const o = S.order, cx = g.w / 2, big = Math.max(18, Math.min(30, g.w / 34)), barW = Math.min(g.w * 0.5, 520);
+  ctx.fillStyle = css.ink; ctx.font = `${big}px ${css.display}`;
+  ctx.fillText(`ORDER ${o.idx + 1}   ${o.have} / ${o.need} ${pl(o.item).toUpperCase()}`, cx, 22, g.w * 0.9);
+  ctx.fillStyle = '#15181b'; ctx.fillRect(cx - barW / 2, 40, barW, 8);
+  ctx.fillStyle = css.haz; ctx.fillRect(cx - barW / 2, 40, barW * Math.min(1, o.have / o.need), 8);
+  if (ui.paused) {
+    ctx.font = `${big}px ${css.display}`;
+    const tw = Math.min(g.w * 0.9, ctx.measureText('STOPPED. PRESS SPACE TO WALK.').width + 40);
+    ctx.fillStyle = 'rgba(21,24,27,.88)'; ctx.fillRect(cx - tw / 2, g.h / 2 - big, tw, big * 2);
+    ctx.fillStyle = css.bad; ctx.fillText('STOPPED. PRESS SPACE TO WALK.', cx, g.h / 2 + 1, tw - 20);
+  }
+}
+
+/* ---------- walker's-eye view ---------- */
+const SIGN = { mine: 'MINE', smelter: 'SMELTER', assembler: 'ASSEMBLER', hq: 'DEPOT' };
+function edgeOf(m) {
+  if (m.state === 'depleted' || (m.state === 'starved' && m.bad >= 30)) return css.bad;
+  return m.type === 'hq' ? css.haz : m.state === 'working' ? css.ok : m.state === 'full' ? css.warn : css.dim;
+}
+function drawFP() {
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.lineJoin = 'round'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  // The belt and machines sit on the outside of the loop: on your left walking with the belt.
+  // The eye is 11 m behind your spot, so the plot you can act on is always in front of you.
+  // Distance along the loop is drawn at 0.4 scale so the next few plots stay readable.
+  const hor = h * 0.4, f = h * 0.95, camH = 1.7, cx = w / 2, side = -S.dir, L = loopLen(), FAR = 48, NEAR = 0.7, ZS = 0.4;
+  const cam = S.pos - S.dir * 11;
+  const P = (x, y, z) => [cx + f * x / z, hor + f * (camH - y) / z];
+  const ahead = m => mod((m - cam) * S.dir, L) * ZS;
+  const fog = z => Math.max(0.12, Math.min(1, 1.2 - z / FAR));
+  const quad = (pts, fill, stroke, lw) => {
+    ctx.beginPath(); pts.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](p[0], p[1])); ctx.closePath();
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 2; ctx.stroke(); }
+  };
+  const line = (a, b) => { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); };
+  // hall: wall, floor, floor joints and roof trusses that slide past as you walk
+  ctx.fillStyle = '#23282c'; ctx.fillRect(0, 0, w, hor);
+  ctx.fillStyle = css.floor; ctx.fillRect(0, hor, w, h - hor);
+  const haze = ctx.createLinearGradient(0, hor - 70, 0, hor + 50);
+  haze.addColorStop(0, 'rgba(75,84,92,0)'); haze.addColorStop(0.58, 'rgba(75,84,92,.9)'); haze.addColorStop(1, 'rgba(75,84,92,0)');
+  ctx.fillStyle = haze; ctx.fillRect(0, hor - 70, w, 120);
+  ctx.strokeStyle = css.joint; ctx.lineWidth = 2;
+  for (let d = mod(-cam * S.dir, 5) * ZS; d < FAR; d += 5 * ZS) {
+    if (d < NEAR) continue;
+    ctx.globalAlpha = fog(d) * 0.7; line(P(-30, 0, d), P(30, 0, d));
+  }
+  for (let d = mod(-cam * S.dir, 10) * ZS; d < FAR; d += 10 * ZS) {
+    if (d < 3) continue;
+    ctx.globalAlpha = fog(d) * 0.5; line(P(-30, 7, d), P(30, 7, d));
+  }
+  ctx.globalAlpha = 1;
+  quad([P(-0.78, 0, NEAR), P(0.78, 0, NEAR), P(0.78, 0, FAR), P(-0.78, 0, FAR)], css.haz);
+  quad([P(-0.64, 0, NEAR), P(0.64, 0, NEAR), P(0.64, 0, FAR), P(-0.64, 0, FAR)], css.lane);
+  // plots, far to near
+  const here = sel(), mx1 = side * 2.6, mx2 = side * 4.6;
+  const plots = S.slots.map((sl, si) => ({ sl, si, z: ahead(si * SPACING) })).filter(p => p.z < FAR).sort((a, b) => b.z - a.z);
+  for (const { sl, z } of plots) {
+    const m = sl.m, za = Math.max(NEAR, z - 1.5), zb = z + 1.5;
+    if (sl.terrain) {
+      ctx.globalAlpha = fog(z) * (sl.amount > 0 ? 0.45 : 0.15);
+      quad([P(side * 2.3, 0, za), P(side * 7, 0, za), P(side * 7, 0, zb + 1.5), P(side * 2.3, 0, zb + 1.5)], ITEMS[sl.terrain].c);
+    }
+    ctx.globalAlpha = fog(z);
+    if (m) {
+      const edge = edgeOf(m), body = m.type === 'hq' ? '#4a4320' : css.floor2;
+      quad([P(mx1, 0, za), P(mx1, 2.2, za), P(mx1, 2.2, zb), P(mx1, 0, zb)], body, edge, 2);
+      if (z - 1.5 > NEAR) {
+        quad([P(mx1, 0, za), P(mx1, 2.2, za), P(mx2, 2.2, za), P(mx2, 0, za)], '#454d54', edge, 2);
+        if (m.type !== 'hq' && m.state === 'working') {
+          ctx.globalAlpha = fog(z) * 0.35;
+          quad([P(mx1, 0, za), P(mx1, 2.2 * m.prog, za), P(mx2, 2.2 * m.prog, za), P(mx2, 0, za)], css.ok);
+        }
+      }
+    } else {
+      ctx.setLineDash([6, 6]);
+      quad([P(mx1, 0, za), P(mx2, 0, za), P(mx2, 0, zb), P(mx1, 0, zb)], null, css.dim, 2);
+      ctx.setLineDash([]);
+    }
+  }
+  ctx.globalAlpha = 1;
+  // belt, in front of the machines
+  const x1 = side * 1.3, x2 = side * 2.1, bh = 0.75, C = S.belt.length, phase = S.beltT / BELT_DT, cell = SPACING / K;
+  quad([P(x1, 0, NEAR), P(x1, bh, NEAR), P(x1, bh, FAR), P(x1, 0, FAR)], '#22272b');
+  quad([P(x1, bh, NEAR), P(x2, bh, NEAR), P(x2, bh, FAR), P(x1, bh, FAR)], '#15181b');
+  ctx.strokeStyle = '#2b3136'; ctx.lineWidth = 2;
+  const onBelt = [];
+  for (let i = 0; i < C; i++) {
+    const zd = ahead((i + phase + 0.5) * cell);
+    if (zd > NEAR && zd < FAR) { ctx.globalAlpha = fog(zd); line(P(x1, bh, zd), P(x2, bh, zd)); }
+    if (S.belt[i]) { const z = ahead((i + phase) * cell); if (z > 1 && z < FAR) onBelt.push([z, S.belt[i]]); }
+  }
+  onBelt.sort((a, b) => b[0] - a[0]);
+  for (const [z, it] of onBelt) {
+    const s = Math.max(1.5, f * 0.14 / z), p = P(side * 1.7, bh, z);
+    ctx.globalAlpha = fog(z); drawItem(it, p[0], p[1] - s, s);
+  }
+  // signs over the plots
+  for (const { sl, si, z } of plots) {
+    const m = sl.m, on = si === here;
+    if (z < 0.3 || (!m && !on && !sl.terrain)) continue;
+    const sw = Math.min(f * 3.2 / z, w * 0.3), sh = sw * 0.28, c = P(mx1, 3.2, z);
+    c[0] = Math.max(sw / 2 + 12, Math.min(w - sw / 2 - 12, c[0])); c[1] = Math.max(sh / 2 + 76, c[1]);
+    const edge = on ? css.haz : m ? edgeOf(m) : css.joint;
+    ctx.globalAlpha = on ? 1 : fog(z);
+    ctx.strokeStyle = css.joint; ctx.lineWidth = Math.max(1, sw * 0.02); line(P(mx1, m ? 2.2 : 0, z), c);
+    ctx.fillStyle = '#15181b'; ctx.fillRect(c[0] - sw / 2, c[1] - sh / 2, sw, sh);
+    ctx.strokeStyle = edge; ctx.lineWidth = on ? 4 : 2; ctx.strokeRect(c[0] - sw / 2, c[1] - sh / 2, sw, sh);
+    if (sw < 44) continue;
+    const text = m ? SIGN[m.type] + (m.type === 'hq' ? '' : ' ' + m.level) : sl.terrain ? `${ITEMS[sl.terrain].name.toUpperCase()} ${sl.amount}` : 'EMPTY PLOT';
+    const icon = m ? (m.type === 'hq' ? S.order.item : outOf(sl)) : null;
+    ctx.fillStyle = css.ink; ctx.font = `${Math.max(8, sh * 0.5)}px ${css.display}`;
+    ctx.fillText(text, c[0] + (icon ? sh * 0.3 : 0), c[1] + 1, sw - sh * (icon ? 1 : 0.4));
+    if (icon) drawItem(icon, c[0] - sw / 2 + sh * 0.42, c[1], sh * 0.2);
+  }
+  ctx.globalAlpha = 1;
+  // the order, on a banner overhead
+  const o = S.order, big = Math.max(18, Math.min(34, w / 30)), bw = Math.min(w * 0.5, 520);
+  ctx.fillStyle = css.ink; ctx.font = `${big}px ${css.display}`;
+  ctx.fillText(`ORDER ${o.idx + 1}   ${o.have} / ${o.need} ${pl(o.item).toUpperCase()}`, cx, big * 0.95, w * 0.9);
+  ctx.fillStyle = '#15181b'; ctx.fillRect(cx - bw / 2, big * 1.7, bw, 10);
+  ctx.fillStyle = css.haz; ctx.fillRect(cx - bw / 2, big * 1.7, bw * Math.min(1, o.have / o.need), 10);
+  if (ui.paused) {
+    ctx.fillStyle = css.bad; ctx.font = `${big}px ${css.display}`;
+    ctx.fillText('STOPPED. PRESS SPACE TO WALK.', cx, hor + (h - hor) * 0.55, w * 0.9);
+  }
+}
+
+/* ---------- belt charts ---------- */
+// Two series, checked for colour-blind separation and contrast on the floor colour.
+const MADE = '#519ced', USED = '#e76624';
+function drawStats() {
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = css.floor; ctx.fillRect(0, 0, w, h);
+  ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.setLineDash([]);
+  const st = stats(), hist = st.hist, n = hist.length, pad = 18;
+  const ids = Object.keys(ITEMS).filter(i => !RECIPES[i] || S.order.idx >= RECIPES[i].unlock);
+  const text = (t, x, y, font, color, align) => { ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align || 'left'; ctx.fillText(t, x, y); };
+  const head = `20px ${css.display}`, small = `400 14px ${css.body}`, body = `400 16px ${css.body}`, strong = `600 16px ${css.body}`;
+
+  // what is on the belt right now, one bar per item
+  const leftW = Math.max(250, Math.min(380, w * 0.28)), C = S.belt.length, cnt = {}; let full = 0;
+  for (const it of S.belt) if (it) { cnt[it] = (cnt[it] || 0) + 1; full++; }
+  const quota = quotaNow(), top = Math.max(quota, ...ids.map(i => cnt[i] || 0));
+  text('ON THE BELT NOW', pad, 24, head, css.ink);
+  text(`${full} of ${C} belt cells are full`, pad, 48, body, css.dim);
+  const y0 = 92, rowH = Math.min(40, (h - y0 - 56) / ids.length), bx = pad + 128, bw = leftW - 128 - 34, bh = Math.min(18, rowH * 0.5);
+  const qx = bx + bw * quota / top;
+  ctx.strokeStyle = css.dim; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+  ctx.beginPath(); ctx.moveTo(qx, y0 - 8); ctx.lineTo(qx, y0 + rowH * ids.length - 6); ctx.stroke(); ctx.setLineDash([]);
+  text(`machines stop adding at ${quota}`, Math.min(qx, pad + leftW - 4), y0 - 18, small, css.dim, 'right');
+  ids.forEach((id, i) => {
+    const y = y0 + rowH * i + rowH / 2 - 4, v = cnt[id] || 0;
+    drawItem(id, pad + 8, y, 5.5); text(ITEMS[id].name, pad + 22, y + 1, body, css.dim);
+    ctx.fillStyle = css.joint; ctx.fillRect(bx, y - 0.5, bw, 1);
+    if (v) { ctx.fillStyle = '#93a7b8'; ctx.beginPath(); ctx.roundRect(bx, y - bh / 2, bw * v / top, bh, [0, 4, 4, 0]); ctx.fill(); }
+    text(String(v), bx + bw * v / top + 8, y + 1, strong, css.ink);
+  });
+  const o = S.order;
+  text(`Order ${o.idx + 1}: ${o.have} of ${o.need} ${pl(o.item)}`, pad, h - 34, body, css.ink);
+  if (ui.paused) text('Stopped. Press Space to walk.', pad, h - 12, strong, css.bad);
+
+  // made and used per minute, one small chart per item, all on the same scale
+  const gx = pad + leftW + 26, gw = w - gx - pad;
+  text('PUT ON AND TAKEN OFF, PER MINUTE', gx, 24, head, css.ink);
+  let lx = gx; const ly = 48;
+  for (const [c, label] of [[MADE, 'put on the belt'], [USED, 'taken off the belt']]) {
+    ctx.fillStyle = c; ctx.fillRect(lx, ly - 2, 18, 4); text(label, lx + 24, ly + 1, body, css.dim);
+    lx += 24 + ctx.measureText(label).width + 22;
+  }
+  text(`last ${KEEP * BUCKET / 60} minutes of walking, 30 seconds a step`, lx, ly + 1, small, css.dim);
+  const cols = gw >= 720 ? 4 : 2, rows = Math.ceil(ids.length / cols), gy = 70, gap = 12;
+  const cw = (gw - (cols - 1) * gap) / cols, ch = (h - gy - 10 - (rows - 1) * gap) / rows;
+  let peak = 0;
+  for (const b of hist) for (const id of ids) peak = Math.max(peak, (b.made[id] || 0), (b.used[id] || 0));
+  const yMax = Math.max(4, Math.ceil(peak * 60 / BUCKET / 4) * 4), perMin = v => (v || 0) * 60 / BUCKET;
+  ids.forEach((id, i) => {
+    const x = gx + (i % cols) * (cw + gap), y = gy + Math.floor(i / cols) * (ch + gap);
+    ctx.fillStyle = css.floor2; ctx.fillRect(x, y, cw, ch);
+    const px = x + 34, py = y + 36, pw = cw - 34 - 14, ph = ch - 36 - 24;
+    if (ph < 20) return;
+    for (const f of [0, 0.5, 1]) {
+      ctx.fillStyle = css.joint; ctx.fillRect(px, py + ph * (1 - f), pw, 1);
+      text(String(yMax * f), px - 6, py + ph * (1 - f) + 1, small, css.dim, 'right');
+    }
+    text(`${KEEP * BUCKET / 60} min ago`, px, y + ch - 10, small, css.dim); text('now', px + pw, y + ch - 10, small, css.dim, 'right');
+    const xi = k => px + pw * (KEEP - n + k) / (KEEP - 1);
+    let show = n - 1, hover = false;
+    if (ui.mx != null && ui.mx >= px - 4 && ui.mx <= px + pw + 4 && ui.my >= y && ui.my <= y + ch && n) {
+      const k = Math.round((ui.mx - px) / pw * (KEEP - 1)) - (KEEP - n);
+      if (k >= 0 && k < n) { show = k; hover = true; ctx.fillStyle = css.dim; ctx.fillRect(xi(k), py, 1, ph); }
+    }
+    for (const [kind, c] of [['used', USED], ['made', MADE]]) {
+      if (n < 2) break;
+      ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.beginPath();
+      hist.forEach((b, k) => ctx[k ? 'lineTo' : 'moveTo'](xi(k), py + ph * (1 - perMin(b[kind][id]) / yMax)));
+      ctx.stroke();
+      const yv = py + ph * (1 - perMin(hist[show][kind][id]) / yMax);
+      ctx.fillStyle = c; ctx.strokeStyle = css.floor2; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(xi(show), yv, 4, 0, 7); ctx.fill(); ctx.stroke();
+    }
+    drawItem(id, x + 14, y + 17, 5.5); text(ITEMS[id].name, x + 28, y + 18, strong, css.ink);
+    if (n < 2) { text('Walk for a minute to fill this in.', px + pw / 2, py + ph / 2, small, css.dim, 'center'); return; }
+    let rx = x + cw - 10;
+    for (const [kind, c] of [['used', USED], ['made', MADE]]) {
+      const t = String(perMin(hist[show][kind][id]));
+      text(t, rx, y + 18, strong, css.ink, 'right'); rx -= ctx.measureText(t).width + 6;
+      ctx.fillStyle = c; ctx.fillRect(rx - 12, y + 16, 12, 4); rx -= 22;
+    }
+    if (hover) text(`${((n - 1 - show) * BUCKET / 60).toFixed(1)} min ago`, rx, y + 18, small, css.dim, 'right');
+  });
+}
+
+/* ---------- page ---------- */
+const $ = id => document.getElementById(id), last = {};
+function put(id, html) { if (last[id] !== html) { last[id] = html; $(id).innerHTML = html; } }
+function eta(m) { const s = Math.round(m / (S.mph * 0.44704)); return s >= 60 ? `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s` : `${s} s`; }
+function render() {
+  const s = sel(); if (s !== ui.lastSel) { ui.lastSel = s; ui.sub = null; }
+  put('sCredits', '$' + S.credits);
+  put('sSession', (ui.session / 1609.344).toFixed(2) + ' mi');
+  put('sTotal', (S.walked / 1609.344).toFixed(1) + ' mi');
+  put('view', S.view === 'fp' ? 'Show the belt charts' : S.view === 'stats' ? 'Show the overhead map' : 'Show the walking view');
+  put('sPace', S.mph.toFixed(1) + ' mph' + (ui.fast ? ' &times;4' : ''));
+  put('sState', ui.paused ? 'STOPPED' : S.dir > 0 ? 'WALKING &rarr;' : '&larr; WALKING');
+  $('sState').className = ui.paused ? 'stop' : 'walk';
+  const mn = menu();
+  put('hereTitle', mn.title + (ui.sub ? ' <small style="font:400 16px var(--body);color:var(--dim)">Esc to go back</small>' : ''));
+  put('hereStatus', statusLine());
+  put('opts', [0, 1, 2, 3].map(i => {
+    const o = mn.opts[i];
+    if (!o) return `<button class="opt" type="button" disabled id="opt${i}"><span class="key">${i + 1}</span><span></span></button>`;
+    const cant = !o.lock && o.cost > S.credits;
+    const note = o.lock ? `<small>${o.lock}</small>` : o.cost ? `<small class="${cant ? 'cant' : ''}">$${o.cost}${cant ? ', not enough yet' : ''}</small>` : '';
+    return `<button class="opt" type="button" id="opt${i}" data-i="${i}" ${o.lock ? 'disabled' : ''}><span class="key">${i + 1}</span><span>${o.label}${note}</span></button>`;
+  }).join(''));
+  const tip = advise(), list = todos().slice(0, tip ? 3 : 4);
+  let html = tip ? `<li class="tip"><span>${tip}</span></li>` : '';
+  html += list.map(t => `<li class="s${t.sev}"><span class="eta">${t.fwd <= t.back ? eta(t.fwd) + ' ahead' : eta(t.back) + ' behind'}</span><span>${t.text}</span></li>`).join('');
+  if (!html) html = '<li class="fine"><span>Everything is running. Upgrade a machine or extend the loop at the depot.</span></li>';
+  put('todoList', html);
+  put('toast', Date.now() - ui.msgT < 6000 ? ui.msg : '');
+}
+/* ---------- ideas: a checklist jotted mid-walk, worked through afterwards ---------- */
+// Kept in the artifact's database when the page has one, so the list outlives the browser
+// and can be read back later. Opened as a plain file, it falls back to this browser's storage.
+const IDEAS_KEY = 'treadline-ideas';
+let ideas = [], ideaDb = null, ideaNote = '';
+function ideasLocal() { try { return JSON.parse(localStorage.getItem(IDEAS_KEY)) || []; } catch (e) { return []; } }
+function ideasKeep() { if (!ideaDb) try { localStorage.setItem(IDEAS_KEY, JSON.stringify(ideas)); } catch (e) {} }
+function renderIdeas() {
+  const ul = $('ideaList'); ul.textContent = '';
+  for (const it of ideas) {
+    const li = document.createElement('li'), label = document.createElement('label'), box = document.createElement('input');
+    const span = document.createElement('span'), del = document.createElement('button');
+    box.type = 'checkbox'; box.checked = !!it.done; box.id = 'idea-' + it.id;
+    box.addEventListener('change', () => ideaSet(it.id, box.checked));
+    span.textContent = String(it.text || '');
+    del.type = 'button'; del.textContent = 'Remove'; del.addEventListener('click', () => ideaRemove(it.id));
+    if (it.done) li.className = 'done';
+    label.append(box, span); li.append(label, del); ul.append(li);
+  }
+  const open = ideas.filter(i => !i.done).length;
+  $('ideasBtn').textContent = open ? `Ideas (${open})` : 'Ideas';
+  $('ideaNote').textContent = (ideaNote || 'Enter saves it. Esc or Tab closes this.') + ' ' + sessNote;
+}
+function ideaFail() { ideaNote = 'That did not save. Check the connection and try again.'; renderIdeas(); }
+function ideaAdd(text) {
+  const id = 'i' + Date.now().toString(36), row = { text, done: false, at: Date.now() };
+  if (ideaDb) ideaDb.doc('ideas/' + id).set(row).catch(ideaFail);
+  else { ideas.push({ id, ...row }); ideasKeep(); renderIdeas(); }
+}
+function ideaSet(id, done) {
+  if (ideaDb) ideaDb.doc('ideas/' + id).update({ done }).catch(ideaFail);
+  else { const it = ideas.find(i => i.id === id); if (it) it.done = done; ideasKeep(); renderIdeas(); }
+}
+function ideaRemove(id) {
+  if (ideaDb) ideaDb.doc('ideas/' + id).delete().catch(ideaFail);
+  else { ideas = ideas.filter(i => i.id !== id); ideasKeep(); renderIdeas(); }
+}
+function ideasToggle(show) {
+  const box = $('ideas'); box.hidden = show == null ? !box.hidden : !show;
+  if (box.hidden) $('ideaText').blur(); else $('ideaText').focus();
+}
+async function ideasInit() {
+  ideas = ideasLocal(); renderIdeas();
+  $('ideaText').addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    const t = e.target.value.trim(); if (t) ideaAdd(t);
+    e.target.value = ''; ideasToggle(false);
+  });
+  $('ideasBtn').addEventListener('click', () => ideasToggle());
+  // The viewer may attach window.claude after this script starts, and use() can take a while to answer.
+  let db = null, why = 'this copy of the page has no saved-data service';
+  ideaNote = 'Saved in this browser for now; looking for the saved list.'; renderIdeas();
+  for (let i = 0; i < 80 && !(window.claude && window.claude.use); i++) await new Promise(r => setTimeout(r, 250));
+  if (window.claude && window.claude.use) {
+    try { db = await window.claude.use('db'); if (!db) why = 'the viewer did not grant the saved list'; }
+    catch (e) { why = 'the saved list failed to load'; }
+  }
+  if (!db) { ideaNote = `Saved in this browser only (${why}).`; renderIdeas(); return; }
+  const waiting = ideasLocal(); ideaDb = db; sessNote = 'Session log not saved yet.';
+  sessSave();
+  for (const it of waiting) { const { id, ...row } = it; try { await db.doc('ideas/' + id).set(row); } catch (e) {} }
+  try { localStorage.removeItem(IDEAS_KEY); } catch (e) {}
+  db.collection('ideas').onSnapshot(snap => {
+    ideas = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.at || 0) - (b.at || 0));
+    ideaNote = ''; renderIdeas();
+  }, () => { ideaDb = null; ideaNote = 'The saved list cannot be reached. New ideas stay in this browser for now.'; renderIdeas(); });
+}
+/* ---------- session log ---------- */
+// One record per walking session, plus the factory as it stands, written to the artifact's
+// database (and mirrored in this browser). A reload within 10 minutes continues the session.
+const SESS_KEY = 'treadline-session', SESS_LOG = 'treadline-sessions';
+let sess = null, sessBusy = false, sessNote = 'Session log is kept in this browser only.';
+function sessBegin(adoptOnly) {
+  let c = null; try { c = JSON.parse(localStorage.getItem(SESS_KEY)); } catch (e) {}
+  const now = Date.now();
+  if (c && c.id && now - c.end < 600000 && S.t >= c.t0 && S.walked >= c.w0) sess = c;
+  else if (!adoptOnly) sess = { id: 's' + now.toString(36), start: now, end: now, t0: S.t, w0: S.walked, o0: S.order.idx };
+  if (sess) ui.session = S.walked - sess.w0;
+}
+function factorySummary() {
+  const o = S.order;
+  return { order: o.idx + 1, orderProgress: `${o.have} of ${o.need} ${pl(o.item)}`, credits: S.credits, plots: S.slots.length,
+    machines: S.slots.filter(sl => sl.m && sl.m.type !== 'hq').length, beltLimit: quotaNow(),
+    totalMiles: +(S.walked / 1609.344).toFixed(3), totalWalkMin: +(S.t / 60).toFixed(1) };
+}
+function sessSave() {
+  const now = Date.now(), state = JSON.parse(JSON.stringify(S)), db = ideaDb;
+  if (db && !sessBusy) {
+    sessBusy = true;
+    const jobs = [db.doc('factory/current').set({ at: now, ...factorySummary(), state })];
+    if (sess && S.walked - sess.w0 >= 1) jobs.push(db.doc('sessions/' + sess.id).set(sessRow(now)));
+    Promise.all(jobs).then(() => { sessNote = 'Session log saved at ' + new Date().toLocaleTimeString() + '.'; },
+      e => { sessNote = 'Session log did not save (' + ((e && e.code) || 'error') + ').'; }).then(() => { sessBusy = false; renderIdeas(); });
+  }
+  if (!sess) return;
+  sess.end = now;
+  try {
+    localStorage.setItem(SESS_KEY, JSON.stringify(sess));
+    const log = JSON.parse(localStorage.getItem(SESS_LOG)) || {};
+    log[sess.id] = sessRow(now); localStorage.setItem(SESS_LOG, JSON.stringify(log));
+  } catch (e) {}
+}
+function sessRow(now) {
+  return { start: sess.start, end: now, startedAt: new Date(sess.start).toISOString(),
+    walkMin: +((S.t - sess.t0) / 60).toFixed(1), miles: +((S.walked - sess.w0) / 1609.344).toFixed(3), mph: S.mph,
+    ordersFilled: S.order.idx - sess.o0, ...factorySummary() };
+}
+function sessEnd() { sessSave(); sess = null; ui.session = 0; try { localStorage.removeItem(SESS_KEY); } catch (e) {} }
+/* ---------- moving a factory between copies of the page ---------- */
+function localLog() { try { return JSON.parse(localStorage.getItem(SESS_LOG)) || {}; } catch (e) { return {}; } }
+function moveToggle(show) {
+  const box = $('move'); box.hidden = show == null ? !box.hidden : !show;
+  if (box.hidden) return;
+  $('ideas').hidden = true; sessSave();
+  $('moveOut').value = JSON.stringify({ treadline: 1, S, ideas: ideaDb ? [] : ideas, log: localLog() });
+  $('moveMsg').textContent = 'Esc closes this.'; $('moveOut').focus(); $('moveOut').select();
+}
+function moveLoad() {
+  let d = null; try { d = JSON.parse($('moveIn').value); } catch (e) {}
+  if (!d || d.treadline !== 1 || !d.S || d.S.v !== 1 || !Array.isArray(d.S.slots) || !Array.isArray(d.S.belt)) {
+    $('moveMsg').textContent = 'That is not a Treadline factory. Copy the whole text from step 1 and paste it again.'; return;
+  }
+  sessEnd(); S = d.S; ui.paused = true; ui.sub = null; ui.lastSel = -1; save();
+  const have = new Set(ideas.map(i => i.id));
+  for (const it of Array.isArray(d.ideas) ? d.ideas : []) {
+    if (!it || !it.id || have.has(it.id)) continue;
+    const row = { text: String(it.text || ''), done: !!it.done, at: +it.at || Date.now() };
+    if (ideaDb) ideaDb.doc('ideas/' + it.id).set(row).catch(ideaFail); else ideas.push({ id: it.id, ...row });
+  }
+  ideasKeep(); renderIdeas();
+  const log = Object.assign(localLog(), d.log && typeof d.log === 'object' ? d.log : {});
+  try { localStorage.setItem(SESS_LOG, JSON.stringify(log)); } catch (e) {}
+  if (ideaDb) for (const id in d.log || {}) if (/^s[a-z0-9]+$/.test(id)) ideaDb.doc('sessions/' + id).set(d.log[id]).catch(() => {});
+  sessSave(); $('moveIn').value = '';
+  $('moveMsg').textContent = 'Loaded. This copy now has that factory. Esc closes this.';
+}
+function toggleView() { S.view = S.view === 'fp' ? 'stats' : S.view === 'stats' ? 'top' : 'fp'; save(); }
+function boot(saved) {
+  S = saved && saved.v === 1 && Array.isArray(saved.slots) ? saved : load() || newGame();
+  cv = $('cv'); ctx = cv.getContext('2d');
+  const cs = getComputedStyle(document.documentElement);
+  for (const k of ['floor', 'floor2', 'joint', 'ink', 'dim', 'lane', 'haz', 'bad', 'warn', 'ok', 'display', 'body']) css[k] = cs.getPropertyValue('--' + k).trim();
+  window.addEventListener('keydown', e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key;
+    const typing = /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
+    if (k === 'Escape' && !($('ideas').hidden && $('move').hidden)) { ideasToggle(false); moveToggle(false); e.target.blur(); e.preventDefault(); return; }
+    if (!$('move').hidden && typing) return;
+    if (k === 'Tab') { moveToggle(false); ideasToggle(); e.preventDefault(); return; }
+    if (typing) return;
+    if (k === ' ') { ui.paused = !ui.paused; if (ui.paused) { save(); sessSave(); } else if (!sess) sessBegin(); }
+    else if (k === 'ArrowRight' || k === 'd') S.dir = 1;
+    else if (k === 'ArrowLeft' || k === 'a') S.dir = -1;
+    else if (k >= '1' && k <= '4') choose(+k - 1);
+    else if (k === 'Escape' || k === 'Backspace' || k === '0') ui.sub = null;
+    else if (k === '=' || k === '+') S.mph = Math.min(6, Math.round(S.mph * 10 + 1) / 10);
+    else if (k === '-' || k === '_') S.mph = Math.max(0.5, Math.round(S.mph * 10 - 1) / 10);
+    else if (k === 't') ui.fast = !ui.fast;
+    else if (k === 'v') toggleView();
+    else return;
+    e.preventDefault();
+  });
+  $('opts').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { choose(+b.dataset.i); b.blur(); } });
+  cv.addEventListener('mousemove', e => { const r = cv.getBoundingClientRect(); ui.mx = e.clientX - r.left; ui.my = e.clientY - r.top; });
+  cv.addEventListener('mouseleave', () => { ui.mx = null; });
+  $('moveBtn').addEventListener('click', () => { moveToggle(); $('moveBtn').blur(); });
+  $('moveLoad').addEventListener('click', moveLoad);
+  $('moveCopy').addEventListener('click', () => {
+    const done = ok => { $('moveMsg').textContent = ok ? 'Copied. Now open the other copy and paste it in step 2.' : 'Could not copy. Click in the box above, press Ctrl+A then Ctrl+C.'; };
+    try { navigator.clipboard.writeText($('moveOut').value).then(() => done(true), () => done(false)); } catch (e) { done(false); }
+  });
+  $('view').addEventListener('click', () => { toggleView(); $('view').blur(); });
+  $('reset').addEventListener('click', () => {
+    if (Date.now() - ui.armed < 4000) { sessEnd(); S = newGame(); ui.paused = true; ui.armed = 0; save(); $('reset').textContent = 'New factory'; }
+    else { ui.armed = Date.now(); $('reset').textContent = 'Click again to wipe this factory'; setTimeout(() => { $('reset').textContent = 'New factory'; }, 4000); }
+    $('reset').blur();
+  });
+  ideasInit();
+  if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => S);
+  setInterval(() => { if (!ui.paused) save(); }, 10000);
+  setInterval(() => { if (!ui.paused) sessSave(); }, 60000);
+  sessBegin(true);
+  let prev = performance.now();
+  const frame = now => {
+    let rem = Math.min(0.25, (now - prev) / 1000) * (ui.fast ? 4 : 1); prev = now;
+    if (!ui.paused) while (rem > 1e-6) { const h = Math.min(0.1, rem); advance(h); rem -= h; }
+    render(); if (S.view === 'fp') drawFP(); else if (S.view === 'stats') drawStats(); else draw();
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+if (typeof document !== 'undefined') {
+  const hot = window.claude && window.claude.hot;
+  if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
+} else {
+  module.exports = { init() { S = newGame(); return S; }, get S() { return S; }, ui, advance, choose, menu, todos, advise, sel, SPACING };
+}
+</script>
+</body>
+</html>
