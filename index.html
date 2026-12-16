@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Treadline</title>
-<meta name="claude:search" content="Treadline is a factory game made to be played while walking on a treadmill. You walk around a looped conveyor belt, and at each plot you pass you press a number key to build or fix a mine, smelter or assembler so orders get filled. The belt snakes across a painted factory floor as a closed space-filling curve, with a green pedestrian lane beside a black belt, and switches between an overhead map, a first-person walking view, and charts of what is on the belt and how fast each item is made and used. Tab opens a checklist for jotting ideas. An idle or automation game with almost no input, in the spirit of factory builders.">
+<meta name="claude:search" content="Treadline is a factory game made to be played while walking on a treadmill. You walk around a looped conveyor belt, and at each plot you pass you press a number key to build or fix a mine, smelter, assembler, steel mill, warehouse or market so orders get filled. The belt snakes across a painted factory floor as a closed space-filling curve, with a green pedestrian lane beside a black belt, and switches between an overhead map and a first-person walking view, with separate pages for charts of what is on the belt and how fast each item is made and used, and for a tech tree of what each order unlocks. Tab opens a checklist for jotting ideas. An idle or automation game with almost no input, in the spirit of factory builders.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;600&family=Saira+Stencil+One&display=swap" rel="stylesheet">
 <style>
@@ -51,9 +51,9 @@ h2{margin:0 0 2px;font:22px/1.1 var(--display);letter-spacing:.04em;text-wrap:ba
 footer{display:flex;flex-wrap:wrap;gap:4px 22px;align-items:center;padding:6px 18px;font-size:15px;color:var(--dim);background:var(--floor)}
 footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joint);border-radius:3px;padding:0 6px}
 #view{margin-left:auto}
-#view,#ideasBtn,#moveBtn,#reset{font:15px var(--body);color:var(--dim);background:none;border:1px solid var(--joint);border-radius:3px;padding:2px 10px;cursor:pointer}
+#view,#statsBtn,#techBtn,#ideasBtn,#moveBtn,#reset{font:15px var(--body);color:var(--dim);background:none;border:1px solid var(--joint);border-radius:3px;padding:2px 10px;cursor:pointer}
 #reset:hover,#reset:focus-visible{color:var(--ink);border-color:var(--bad);outline:none}
-#view:hover,#view:focus-visible,#ideasBtn:hover,#ideasBtn:focus-visible,#moveBtn:hover,#moveBtn:focus-visible{color:var(--ink);border-color:var(--haz);outline:none}
+#view:hover,#view:focus-visible,#statsBtn:hover,#statsBtn:focus-visible,#techBtn:hover,#techBtn:focus-visible,#ideasBtn:hover,#ideasBtn:focus-visible,#moveBtn:hover,#moveBtn:focus-visible{color:var(--ink);border-color:var(--haz);outline:none}
 [hidden]{display:none!important}
 #move textarea{width:100%;height:74px;font:13px/1.3 ui-monospace,monospace;color:var(--ink);background:var(--floor);border:2px solid var(--joint);border-radius:3px;padding:6px;resize:none}
 #move textarea:focus{outline:none;border-color:var(--haz)}
@@ -118,10 +118,14 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
   <span><kbd>&rarr;</kbd> walk with the belt <kbd>&larr;</kbd> walk against it</span>
   <span><kbd>1</kbd>&ndash;<kbd>4</kbd> choose <kbd>Esc</kbd> back</span>
   <span><kbd>-</kbd> <kbd>=</kbd> match your treadmill speed</span>
-  <span><kbd>T</kbd> 4&times; desk-test speed</span>
-  <span><kbd>V</kbd> switch view</span>
+  <span><kbd>F</kbd> 4&times; desk-test speed</span>
+  <span><kbd>V</kbd> map or walking view</span>
+  <span><kbd>P</kbd> production charts</span>
+  <span><kbd>T</kbd> tech tree</span>
   <span><kbd>Tab</kbd> jot an idea</span>
   <button id="view" type="button">Switch view</button>
+  <button id="statsBtn" type="button">Production charts</button>
+  <button id="techBtn" type="button">Tech tree</button>
   <button id="ideasBtn" type="button">Ideas</button>
   <button id="moveBtn" type="button">Move factory</button>
   <button id="reset" type="button">New factory</button>
@@ -131,45 +135,70 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
 /* ---------- rules ---------- */
 const SPACING = 20, K = 4, BELT_DT = 0.5, OUTCAP = 4, MAXSLOTS = 40, SAVE_KEY = 'treadline-v1';
 const MINE_TIME = 6, LVL = [0, 1, 1.6, 2.5], UPMULT = [0, 0, 1.5, 3];
-const COST = { mine: 40, smelter: 50, assembler: 80 };
-const TYPE = { mine: 'mine', smelter: 'smelter', assembler: 'assembler', hq: 'depot' };
+const COST = { mine: 40, smelter: 50, assembler: 80, mill: 120, store: 60, market: 100 };
+const DIG_COST = 80, DIG_STONE = 100;   // turning an empty plot into a stone deposit
+const TYPE = { mine: 'mine', smelter: 'smelter', assembler: 'assembler', mill: 'steel mill', store: 'warehouse', market: 'market', hq: 'depot' };
+const STORE_PER_LEVEL = 20, storeCap = m => STORE_PER_LEVEL * m.level;
+// A market pays half an item's value (the depot pays full value, for the order's item only) and
+// needs MARKET_TIME seconds between sales at level 1.
+const MARKET_TIME = 4, price = it => Math.ceil(ITEMS[it].value / 2);
+const passive = m => m.type === 'store' || m.type === 'market';   // stands beside the belt; makes and needs nothing
 const ITEMS = {
   ore:     { name: 'iron ore',     c: '#7c95b4', shape: 'circle',  value: 0 },
-  cuore:   { name: 'copper ore',   c: '#c8703a', shape: 'circle',  value: 0 },
+  cuore:   { name: 'copper ore',   c: '#c8703a', shape: 'circle',  value: 0, unlock: 2 },
+  stone:   { name: 'stone',        c: '#b9ae98', shape: 'circle',  value: 0, unlock: 5 },
   plate:   { name: 'iron plate',   c: '#dde7f2', shape: 'square',  value: 2 },
   cuplate: { name: 'copper plate', c: '#f5a96a', shape: 'square',  value: 2 },
+  brick:   { name: 'brick',        c: '#c4573b', shape: 'bar',     value: 2 },
   gear:    { name: 'gear',         c: '#9fb4cc', shape: 'hex',     value: 6 },
   wire:    { name: 'wire',         c: '#ffbd4a', shape: 'diamond', value: 1 },
+  steel:   { name: 'steel bar',    c: '#8ecae6', shape: 'bar',     value: 8 },
   circuit: { name: 'circuit',      c: '#62c98a', shape: 'chip',    value: 12 },
   motor:   { name: 'motor',        c: '#c9a0f2', shape: 'ring',    value: 35 },
+  furnace: { name: 'furnace',      c: '#ff8a5c', shape: 'tri',     value: 30 },
+  engine:  { name: 'engine',       c: '#e25b8f', shape: 'chip',    value: 90 },
+  generator: { name: 'generator',  c: '#fff07a', shape: 'star',    value: 250 },
 };
 const RECIPES = {
   plate:   { in: { ore: 1 },             n: 1, time: 6,  by: 'smelter',   unlock: 0 },
   cuplate: { in: { cuore: 1 },           n: 1, time: 6,  by: 'smelter',   unlock: 2 },
+  brick:   { in: { stone: 1 },           n: 1, time: 6,  by: 'smelter',   unlock: 5 },
   gear:    { in: { plate: 2 },           n: 1, time: 8,  by: 'assembler', unlock: 1 },
   wire:    { in: { cuplate: 1 },         n: 2, time: 4,  by: 'assembler', unlock: 2 },
+  steel:   { in: { plate: 2 },           n: 1, time: 10, by: 'mill',      unlock: 6 },
   circuit: { in: { plate: 1, wire: 2 },  n: 1, time: 10, by: 'assembler', unlock: 3 },
   motor:   { in: { gear: 1, circuit: 1 },n: 1, time: 16, by: 'assembler', unlock: 4 },
+  furnace: { in: { brick: 4, steel: 1 }, n: 1, time: 14, by: 'assembler', unlock: 7 },
+  engine:  { in: { motor: 1, steel: 2 }, n: 1, time: 20, by: 'assembler', unlock: 8 },
+  generator: { in: { engine: 1, furnace: 1 }, n: 1, time: 24, by: 'assembler', unlock: 9 },
 };
+// An item is open once you have reached order number (unlock + 1), i.e. filled `unlock` orders.
+const unlockOf = i => RECIPES[i] ? RECIPES[i].unlock : ITEMS[i].unlock || 0;
 const ORDERS = [
   { item: 'plate', need: 20, reward: 80 },
   { item: 'gear', need: 20, reward: 150 },
   { item: 'wire', need: 40, reward: 150 },
   { item: 'circuit', need: 25, reward: 300 },
   { item: 'motor', need: 20, reward: 600 },
+  { item: 'brick', need: 30, reward: 300 },
+  { item: 'steel', need: 20, reward: 400 },
+  { item: 'furnace', need: 15, reward: 700 },
+  { item: 'engine', need: 10, reward: 1200 },
+  { item: 'generator', need: 6, reward: 2000 },
 ];
+const ENDLESS = ['gear', 'circuit', 'motor', 'furnace', 'engine', 'generator'];
 const mod = (a, n) => ((a % n) + n) % n;
-const pl = it => /ore$|^wire$/.test(it) ? ITEMS[it].name : ITEMS[it].name + 's';
+const pl = it => /ore$|^wire$|^stone$/.test(it) ? ITEMS[it].name : ITEMS[it].name + 's';
 const cap = s => s[0].toUpperCase() + s.slice(1);
 
 function orderAt(idx) {
   if (idx < ORDERS.length) return { idx, have: 0, ...ORDERS[idx] };
-  const k = idx - ORDERS.length, item = ['gear', 'circuit', 'motor'][k % 3];
-  const need = Math.round(25 * Math.pow(1.3, Math.floor(k / 3) + 1));
+  const k = idx - ORDERS.length, item = ENDLESS[k % ENDLESS.length];
+  const need = Math.max(5, Math.round(25 * Math.pow(1.3, Math.floor(k / ENDLESS.length) + 1) * Math.min(1, 36 / ITEMS[item].value)));
   return { idx, have: 0, item, need, reward: need * ITEMS[item].value * 2 };
 }
 function mk(type, recipe) {
-  return { type, level: 1, recipe: recipe || null, inb: {}, outb: 0, prog: 0, crafting: false, bad: 0, state: 'idle', miss: '', held: false };
+  return { type, level: 1, recipe: recipe || null, inb: {}, outb: 0, prog: 0, crafting: false, bad: 0, state: 'idle', miss: '', stock: 0 };
 }
 function newGame() {
   const slots = [];
@@ -178,7 +207,7 @@ function newGame() {
   dep(2, 'ore', 80); dep(5, 'cuore', 80); dep(8, 'ore', 80); dep(10, 'cuore', 60);
   slots[0].m = mk('hq'); slots[2].m = mk('mine');
   return { v: 1, slots, belt: Array(12 * K).fill(null), beltT: 0, pos: 0, dir: 1, credits: 100,
-    walked: 0, walkAcc: 0, t: 0, order: orderAt(0), ext: 0, mph: 3, scrapped: 0 };
+    walked: 0, walkAcc: 0, t: 0, order: orderAt(0), ext: 0, mph: 3, scrapped: 0, unl: { store: false, market: false } };
 }
 
 let S = null;
@@ -186,7 +215,22 @@ const ui = { sub: null, lastSel: -1, paused: true, fast: false, msg: '', msgT: 0
 const loopLen = () => S.slots.length * SPACING;
 const sel = () => mod(Math.round(S.pos / SPACING), S.slots.length);
 const outOf = sl => sl.m.type === 'mine' ? sl.terrain : sl.m.recipe;
-function flash(t) { ui.msg = t; ui.msgT = Date.now(); }
+let SIM = false;            // true while lookAhead() is running the belt ahead on a copy
+function flash(t) { if (SIM) return; ui.msg = Date.now() - ui.msgT < 2500 && ui.msg ? ui.msg + ' ' + t : t; ui.msgT = Date.now(); }
+// Warehouses and markets are earned, in that order. A warehouse opens the first time a smelter
+// or assembler is held up because the belt already carries its limit of what it makes; a market
+// opens once warehouses are open and you hold MARKET_AT credits at one time. A factory saved
+// before this rule keeps whatever it had already built.
+const MARKET_AT = 500;
+function unl() {
+  if (!S.unl) S.unl = { store: S.slots.some(sl => sl.m && passive(sl.m)), market: S.slots.some(sl => sl.m && sl.m.type === 'market') };
+  return S.unl;
+}
+function unlocks() {
+  const u = unl();
+  if (!u.store && S.limHit) { u.store = true; flash('The belt is carrying its limit. Warehouses are unlocked: build one on an empty plot to store the surplus.'); }
+  if (u.store && !u.market && S.credits >= MARKET_AT) { u.market = true; flash(`You have $${MARKET_AT}. Markets are unlocked: build one on an empty plot to sell surplus items.`); }
+}
 
 /* ---------- simulation ---------- */
 function deliver() {
@@ -198,8 +242,14 @@ function deliver() {
     S.order = orderAt(o.idx + 1);
   }
 }
-const BUCKET = 30, KEEP = 40, QMAX = 4;
-function quotaNow(lvl) { return Math.max(5, Math.floor(S.belt.length * (0.1 + 0.05 * (lvl == null ? S.qlvl || 0 : lvl)))); }
+const BUCKET = 30, KEEP = 40, QMAX = 4, JAM_SHOWN = 60;   // a jam stays on the fix list for 60 s of walking after the last scrapped item
+// The belt limit: how many of one item the belt carries before machines stop adding it. All the
+// open items together get 80% of the belt (10% each while there are 8 or fewer), plus half as
+// much again per upgrade bought at the depot, so the limit per item drops as more items open.
+function quotaNow(lvl) {
+  const n = Math.max(8, Object.keys(ITEMS).filter(i => S.order.idx >= unlockOf(i)).length);
+  return Math.max(n > 8 ? 3 : 5, Math.floor(S.belt.length * (0.8 + 0.4 * (lvl == null ? S.qlvl || 0 : lvl)) / n));
+}
 function stats() { if (!S.stats) S.stats = { acc: 0, made: {}, used: {}, hist: [] }; return S.stats; }
 function tally(kind, it) { const st = stats(); st[kind][it] = (st[kind][it] || 0) + 1; }
 function beltStep() {
@@ -213,22 +263,76 @@ function beltStep() {
     const c = si * K; let it = b[c];
     if (m.type === 'hq') {
       if (it && it === S.order.item) { b[c] = null; full--; tally('used', it); deliver(); }
-      else if (it && full >= C * 0.9) { b[c] = null; full--; tally('used', it); if (!S.scrapped++) flash('The belt is jammed. The depot is scrapping the overflow.'); }
+      else if (it && full >= C * 0.9 && !SIM) {
+        b[c] = null; full--; cnt[it]--; tally('used', it); if (!S.scrapped++) flash('The belt is jammed. The depot is scrapping the overflow.');
+        S.scrapRun = S.scrapT != null && S.t - S.scrapT < JAM_SHOWN ? S.scrapRun + 1 : 1; S.scrapT = S.t;   // feeds the "Next fixes" list
+      }
       continue;
     }
+    if (passive(m)) continue;
     const r = m.type === 'mine' ? null : RECIPES[m.recipe];
     if (it && r && r.in[it] && (m.inb[it] || 0) < r.in[it] * 2) {
       m.inb[it] = (m.inb[it] || 0) + 1; b[c] = null; cnt[it]--; full--; tally('used', it); it = null;
     }
     if (!it && m.outb > 0) {
       const out = outOf(sl);
-      if ((cnt[out] || 0) < (m.cap ? Math.min(m.cap, quota) : quota)) { tally('made', out); b[c] = out; cnt[out] = (cnt[out] || 0) + 1; full++; m.outb--; m.held = false; }
-      else m.held = true;
+      if ((cnt[out] || 0) < quota) { tally('made', out); b[c] = out; cnt[out] = (cnt[out] || 0) + 1; full++; m.outb--; }
+      else if (!SIM && m.type !== 'mine') S.limHit = true;
     }
   }
+  if (SIM) return;
+  // Warehouses and markets act last, on the belt as every machine has left it this step.
+  for (let si = 0; si < S.slots.length; si++) {
+    const m = S.slots[si].m; if (!m || !passive(m)) continue;
+    const c = si * K, X = m.recipe, it = b[c];
+    if (m.type === 'market') {
+      if (it === X && m.prog >= 1 && !wouldUse(c, X)) { b[c] = null; m.prog = 0; m.sold = (m.sold || 0) + 1; S.credits += price(X); tally('used', X); }
+      continue;
+    }
+    if (it === X && m.stock < storeCap(m)) { if (!wouldUse(c, X)) { b[c] = null; m.stock++; tally('used', X); } }
+    else if (!it && m.stock > 0 && wouldStarve(c, X)) { b[c] = X; m.stock--; tally('made', X); }
+  }
+}
+// Warehouse and market decisions come from running a copy of the factory ahead for one lap of
+// the belt, with warehouses and markets standing still.
+//   wouldUse:   is the item X now in belt cell c taken by a machine or the depot before it
+//               comes all the way back round? If not, a warehouse takes it in, or a market
+//               sells it.
+//   wouldStarve: with nothing released, does a machine downstream sit waiting for X at some
+//               moment an item released now could already have reached it? (The depot counts
+//               as always waiting for the order's item.) If so, the warehouse releases one.
+const wantsX = (m, X) => m && !passive(m) && RECIPES[m.recipe] && RECIPES[m.recipe].in[X];
+function lookAhead(c, X, eachStep) {
+  const real = S, C = real.belt.length;
+  S = { slots: JSON.parse(JSON.stringify(real.slots)), belt: real.belt.slice(), order: { ...real.order }, qlvl: real.qlvl, credits: 0, scrapped: 1,
+    stats: { acc: 0, made: {}, used: {}, hist: [] } };
+  SIM = true;
+  try {
+    for (let i = 1; i < C; i++) {
+      for (const sl of S.slots) tickMachine(sl, BELT_DT);
+      beltStep();
+      if (eachStep(i, C)) return true;
+    }
+  } finally { S = real; SIM = false; }
+  return false;
+}
+function wouldUse(c, X) {
+  if (S.order.item !== X && !S.slots.some(sl => wantsX(sl.m, X))) return false;
+  return lookAhead(c, X, (i, C) => S.belt[(c + i) % C] !== X);
+}
+function wouldStarve(c, X) {
+  if (S.order.item === X) return true;
+  const eat = []; S.slots.forEach((sl, si) => { if (wantsX(sl.m, X)) eat.push([si, mod(si * K - c, S.belt.length)]); });
+  if (!eat.length) return false;
+  return lookAhead(c, X, i => eat.some(([si, d]) => {
+    const m = S.slots[si].m;
+    return i >= d && m.state === 'starved' && (m.inb[X] || 0) < RECIPES[m.recipe].in[X];
+  }));
 }
 function tickMachine(sl, dt) {
   const m = sl.m; if (!m || m.type === 'hq') return;
+  if (m.type === 'store') { m.state = m.stock >= storeCap(m) ? 'full' : 'idle'; return; }
+  if (m.type === 'market') { m.prog = Math.min(1, m.prog + dt * LVL[m.level] / MARKET_TIME); m.state = m.prog < 1 ? 'working' : 'idle'; return; }
   const sp = LVL[m.level];
   if (m.type === 'mine') {
     if (sl.amount <= 0) m.state = 'depleted';
@@ -259,11 +363,12 @@ function advance(dt) {
   const st = stats(); st.acc += dt;
   if (st.acc >= BUCKET) { st.acc -= BUCKET; st.hist.push({ made: st.made, used: st.used }); if (st.hist.length > KEEP) st.hist.shift(); st.made = {}; st.used = {}; }
   while (S.beltT >= BELT_DT) { S.beltT -= BELT_DT; beltStep(); }
+  unlocks();
 }
 
 /* ---------- advice ---------- */
 function produces(item) {
-  return S.slots.some(sl => sl.m && (sl.m.type === 'mine' ? sl.terrain === item && sl.amount > 0 : sl.m.recipe === item));
+  return S.slots.some(sl => sl.m && (sl.m.type === 'mine' ? sl.terrain === item && sl.amount > 0 : !passive(sl.m) && sl.m.recipe === item));
 }
 function advise() {
   const seen = new Set();
@@ -276,8 +381,8 @@ function advise() {
   };
   const miss = walk(S.order.item);
   if (!miss) return null;
-  if (!RECIPES[miss]) return `Nothing is mining ${ITEMS[miss].name}. Build a mine on a ${ITEMS[miss].name} deposit.`;
-  return `Nothing makes ${pl(miss)}. Build ${RECIPES[miss].by === 'smelter' ? 'a smelter' : 'an assembler'} for them on an empty plot.`;
+  if (!RECIPES[miss]) return `Nothing is mining ${ITEMS[miss].name}. Build a mine on a ${ITEMS[miss].name} deposit${miss === 'stone' ? ', or dig for stone on an empty plot' : ''}.`;
+  return `Nothing makes ${pl(miss)}. Build ${{ smelter: 'a smelter', assembler: 'an assembler', mill: 'a steel mill' }[RECIPES[miss].by]} for them on an empty plot.`;
 }
 function todos() {
   const L = loopLen(), out = [];
@@ -291,20 +396,43 @@ function todos() {
     const fwd = mod((si * SPACING - S.pos) * S.dir, L), back = L - fwd;
     out.push({ si, text, sev, fwd, back, d: Math.min(fwd, back) });
   });
+  if (S.scrapT != null && S.t - S.scrapT < JAM_SHOWN) {
+    const cnt = {}; for (const it of S.belt) if (it) cnt[it] = (cnt[it] || 0) + 1;
+    const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0], si = Math.max(0, S.slots.findIndex(sl => sl.m && sl.m.type === 'hq'));
+    const fwd = mod((si * SPACING - S.pos) * S.dir, L), back = L - fwd, n = S.scrapRun;
+    out.push({ si, sev: 2, fwd, back, d: Math.min(fwd, back),
+      text: `Belt is jammed. The depot has scrapped ${n} item${n === 1 ? '' : 's'}${top ? `; the belt is mostly ${pl(top)}` : ''}. Store or sell the surplus.` });
+  }
   return out.sort((a, b) => a.d - b.d);
 }
 
 /* ---------- choices at the plot you are passing ---------- */
 const lockNote = r => S.order.idx >= RECIPES[r].unlock ? null : `Unlocks at order ${RECIPES[r].unlock + 1}`;
 const opt = (label, cost, run, lock) => ({ label, cost: cost || 0, run, lock: lock || null });
-function setRecipe(m, r) { m.recipe = r; m.inb = {}; m.outb = 0; m.prog = 0; m.crafting = false; m.bad = 0; }
+function setRecipe(m, r) { m.recipe = r; m.inb = {}; m.outb = 0; m.prog = 0; m.crafting = false; m.bad = 0; m.stock = 0; }
+// Four new plots, each opened as a gap where the loop is most built up: between the two
+// neighbours that are farthest from any open plot (ties go to the spot nearest that quarter of
+// the loop). Buildings keep their order; each gap gets K empty belt cells, and the walker is
+// carried along so they stay beside the same plot.
 function extend() {
-  const k = S.ext++, add = [0, 1, 2, 3].map(() => ({ terrain: null, amount: 0, prospects: 0, m: null }));
-  add[1].terrain = 'ore'; add[1].amount = 120 + 20 * k;
-  if (k % 2 === 0) { add[3].terrain = 'cuore'; add[3].amount = 100; }
-  S.slots.push(...add);
-  for (let i = 0; i < 4 * K; i++) S.belt.push(null);
-  flash(S.slots.length > 16 && S.slots.length <= 20 ? 'Loop extended. The track folds into a tighter curve.' : 'Loop extended. Four new plots, just before the depot.');
+  const k = S.ext++, was = S.slots.length;
+  for (let j = 0; j < 4; j++) {
+    const N = S.slots.length, open = []; S.slots.forEach((sl, p) => { if (!sl.m) open.push(p); });
+    let best = N - 1, bestScore = -1;
+    for (let i = 0; i < N; i++) {              // the gap would open between plot i and plot i + 1
+      let near = N; for (const p of open) near = Math.min(near, mod(i - p, N) + 1, mod(p - i - 1, N) + 1);
+      const score = near * 1000 - Math.abs(i + 0.5 - (j + 0.5) * N / 4);
+      if (score > bestScore) { bestScore = score; best = i; }
+    }
+    const plot = { terrain: null, amount: 0, prospects: 0, m: null };
+    if (j === 1) { plot.terrain = 'ore'; plot.amount = 120 + 20 * k; }
+    if (j === 3 && k % 2 === 0) { plot.terrain = 'cuore'; plot.amount = 100; }
+    if (j === 2 && k % 2 === 1 && S.order.idx >= unlockOf('stone')) { plot.terrain = 'stone'; plot.amount = 120; }
+    S.slots.splice(best + 1, 0, plot);
+    S.belt.splice((best + 1) * K, 0, ...Array(K).fill(null));
+    if (S.pos >= (best + 0.5) * SPACING) S.pos += SPACING;
+  }
+  flash(was <= 16 && S.slots.length > 16 ? 'Loop extended. The track folds into a tighter curve.' : 'Loop extended. Four new plots, opened as gaps between buildings.');
 }
 function menu() {
   const si = sel(), sl = S.slots[si], m = sl.m;
@@ -316,46 +444,65 @@ function menu() {
   }
   if (ui.sub === 'asm' && (!m || m.type === 'assembler') && !(sl.terrain && !m)) {
     return { title: m ? 'Change what this assembler makes' : 'Build an assembler that makes', opts:
-      ['gear', 'wire', 'circuit', 'motor'].map(r => opt(cap(pl(r)), m ? 0 : COST.assembler,
+      paged(Object.keys(RECIPES).filter(r => RECIPES[r].by === 'assembler').map(r => opt(cap(pl(r)), m ? 0 : COST.assembler,
         () => { if (m) setRecipe(m, r); else sl.m = mk('assembler', r); },
+        lockNote(r) || (m && m.recipe === r ? 'Making these now' : null)))) };
+  }
+  if (ui.sub === 'smelt' && (m ? m.type === 'smelter' : !sl.terrain)) {
+    return { title: m ? 'Change what this smelter makes' : 'Build a smelter that makes', opts:
+      Object.keys(RECIPES).filter(r => RECIPES[r].by === 'smelter').map(r => opt(cap(pl(r)), m ? 0 : COST.smelter,
+        () => { if (m) setRecipe(m, r); else sl.m = mk('smelter', r); },
         lockNote(r) || (m && m.recipe === r ? 'Making these now' : null))) };
   }
-  if (ui.sub === 'cap' && m && m.type !== 'hq') {
-    const q = quotaNow(), cur = Math.min(m.cap || q, q), stay = o => (o.stay = true, o);
-    return { title: `This ${TYPE[m.type]} stops adding at ${cur} ${pl(outOf(sl))} on the belt`, opts: [
-      stay(opt(`Lower its limit to ${cur - 1}`, 0, () => { m.cap = cur - 1; }, cur <= 1 ? 'Already at 1' : null)),
-      stay(opt(`Raise its limit to ${cur + 1}`, 0, () => { m.cap = cur + 1 >= q ? null : cur + 1; }, cur >= q ? `The belt limit is ${q}. Raise that at the depot.` : null)),
-      opt('Follow the belt limit', 0, () => { m.cap = null; }, m.cap ? null : 'Following it now') ] };
+  if (ui.sub === 'more' && !m && !sl.terrain) {
+    return { title: `Plot ${si + 1}: empty, more to build`, opts: [
+      { label: `Warehouse&hellip; <small>$${COST.store}, pick an item to store</small>`, cost: 0, sub: 'store', lock: unl().store ? null : 'Unlocks when a smelter or assembler is held up by the belt limit' },
+      { label: `Market&hellip; <small>$${COST.market}, pick an item to sell</small>`, cost: 0, sub: 'market', lock: unl().market ? null : unl().store ? `Unlocks when you hold $${MARKET_AT}` : `Unlocks after warehouses, at $${MARKET_AT}` },
+      opt(`Dig for stone <small>Makes this plot a deposit of ${DIG_STONE} stone</small>`, DIG_COST, () => { sl.terrain = 'stone'; sl.amount = DIG_STONE; }, S.order.idx >= unlockOf('stone') ? null : `Unlocks at order ${unlockOf('stone') + 1}`) ] };
+  }
+  if ((ui.sub === 'store' || ui.sub === 'market') && (!m || m.type === ui.sub) && !(sl.terrain && !m)) {
+    const kind = ui.sub, sells = kind === 'market';
+    const all = Object.keys(ITEMS).filter(i => S.order.idx >= unlockOf(i) && (!sells || price(i) > 0));
+    const opts = paged(all.map(i => opt(cap(pl(i)) + (sells ? ` <small>Sells for $${price(i)} each</small>` : ''), m ? 0 : COST[kind],
+      () => { if (m) setRecipe(m, i); else sl.m = mk(kind, i); }, m && m.recipe === i ? (sells ? 'Selling these now' : 'Storing these now') : null)));
+    return { title: sells ? (m ? 'Change what this market sells' : 'Build a market that sells')
+      : m ? `Change what this warehouse stores${m.stock ? ', which empties it' : ''}` : 'Build a warehouse that stores', opts };
   }
   if (!m) {
     if (sl.terrain) return { title: `Plot ${si + 1}: ${ITEMS[sl.terrain].name} deposit`, opts: [opt('Build a mine', COST.mine, () => { sl.m = mk('mine'); })] };
     return { title: `Plot ${si + 1}: empty`, opts: [
-      opt('Smelter for iron plates', COST.smelter, () => { sl.m = mk('smelter', 'plate'); }),
-      opt('Smelter for copper plates', COST.smelter, () => { sl.m = mk('smelter', 'cuplate'); }, lockNote('cuplate')),
-      { label: `Assembler&hellip; <small>$${COST.assembler}, pick a product</small>`, cost: 0, sub: 'asm', lock: lockNote('gear') } ] };
+      { label: `Smelter&hellip; <small>$${COST.smelter}, pick a product</small>`, cost: 0, sub: 'smelt' },
+      { label: `Assembler&hellip; <small>$${COST.assembler}, pick a product</small>`, cost: 0, sub: 'asm', lock: lockNote('gear') },
+      opt('Steel mill <small>Turns 2 iron plates into a steel bar</small>', COST.mill, () => { sl.m = mk('mill', 'steel'); }, lockNote('steel')),
+      { label: 'More&hellip; <small>Warehouse, market, dig for stone</small>', cost: 0, sub: 'more' } ] };
   }
   if (m.type === 'hq') return { title: `Plot ${si + 1}: depot`, opts: [
-    opt('Extend the loop by 4 plots', 150 + 100 * S.ext, extend, S.slots.length >= MAXSLOTS ? 'The loop is at full size' : null),
+    opt('Extend the loop by 4 plots <small>Opens 4 gaps between buildings</small>', 150 + 100 * S.ext, extend, S.slots.length >= MAXSLOTS ? 'The loop is at full size' : null),
     (S.qlvl || 0) >= QMAX ? opt('Raise the belt limit', 0, () => {}, `At its highest, ${quotaNow()} of each item`)
       : opt(`Raise the belt limit <small>from ${quotaNow()} to ${quotaNow((S.qlvl || 0) + 1)} of each item</small>`, 100 + 100 * (S.qlvl || 0), () => { S.qlvl = (S.qlvl || 0) + 1; }) ] };
   const up = m.level < 3
-    ? opt(`Upgrade to level ${m.level + 1}`, Math.round(COST[m.type] * UPMULT[m.level + 1]), () => { m.level++; })
+    ? opt(`Upgrade to level ${m.level + 1}${m.type === 'store' ? ` <small>Holds ${storeCap(m) + STORE_PER_LEVEL}</small>` : m.type === 'market' ? ' <small>Sells faster</small>' : ''}`, Math.round(COST[m.type] * UPMULT[m.level + 1]), () => { m.level++; })
     : opt('Upgrade', 0, () => {}, 'Already at top level');
   const demo = { label: 'Demolish&hellip;', cost: 0, sub: 'demo' };
-  const q = quotaNow(), lim = { label: `Output limit&hellip; <small>${m.cap && m.cap < q ? 'its own, ' + m.cap : 'belt limit, ' + q}</small>`, cost: 0, sub: 'cap' };
   const title = `Plot ${si + 1}: ${TYPE[m.type]}, level ${m.level}`;
   if (m.type === 'mine') return { title, opts: [up,
-    opt(`Prospect deeper <small>80 more ${ITEMS[sl.terrain].name}</small>`, 50 + 30 * sl.prospects, () => { sl.amount += 80; sl.prospects++; }), demo, lim] };
-  if (m.type === 'smelter') {
-    const other = m.recipe === 'plate' ? 'cuplate' : 'plate';
-    return { title, opts: [up, opt(`Switch to ${pl(other)}`, 0, () => setRecipe(m, other), lockNote(other)), demo, lim] };
-  }
-  return { title, opts: [up, { label: 'Change product&hellip;', cost: 0, sub: 'asm' }, demo, lim] };
+    opt(`Prospect deeper <small>80 more ${ITEMS[sl.terrain].name}</small>`, 50 + 30 * sl.prospects, () => { sl.amount += 80; sl.prospects++; }), demo] };
+  if (m.type === 'smelter') return { title, opts: [up, { label: 'Change product&hellip;', cost: 0, sub: 'smelt' }, demo] };
+  if (m.type === 'mill') return { title, opts: [up, demo] };
+  if (passive(m)) return { title, opts: [up, { label: 'Change item&hellip;', cost: 0, sub: m.type }, demo] };
+  return { title, opts: [up, { label: 'Change product&hellip;', cost: 0, sub: 'asm' }, demo] };
+}
+// Four keys, so a longer list shows three at a time with "More" on key 4.
+function paged(opts) {
+  if (opts.length <= 4) return opts;
+  const pages = Math.ceil(opts.length / 3), pg = (ui.pg || 0) % pages, out = opts.slice(pg * 3, pg * 3 + 3);
+  const more = opt(`More&hellip; <small>Page ${pg + 1} of ${pages}</small>`, 0, () => { ui.pg = pg + 1; }); more.stay = true; out[3] = more;
+  return out;
 }
 function choose(i) {
   const o = menu().opts[i];
   if (!o || o.lock) return;
-  if (o.sub) { ui.sub = o.sub; return; }
+  if (o.sub) { ui.sub = o.sub; ui.pg = 0; return; }
   if (S.credits < o.cost) { flash(`That costs $${o.cost}. You have $${S.credits}. Keep walking.`); return; }
   S.credits -= o.cost; o.run(); if (!o.stay) ui.sub = null; save();
 }
@@ -363,11 +510,13 @@ function statusLine() {
   const sl = S.slots[sel()], m = sl.m;
   if (!m) return sl.terrain ? `${sl.amount} ${ITEMS[sl.terrain].name} in the ground.` : 'Nothing built here.';
   if (m.type === 'hq') return `Order ${S.order.idx + 1}: ${S.order.have} of ${S.order.need} ${pl(S.order.item)} delivered. Bonus $${S.order.reward}.`;
+  if (m.type === 'store') return `Holds ${m.stock} of ${storeCap(m)} ${pl(m.recipe)}. Takes one off the belt when nothing would use it before it came back round, and puts one back when a machine would otherwise run short.`;
+  if (m.type === 'market') return `Sells ${pl(m.recipe)} for $${price(m.recipe)} each, but only ones nothing would use before they came back round. One sale every ${+(MARKET_TIME / LVL[m.level]).toFixed(1)} s at most. Sold ${m.sold || 0} so far.`;
   const what = m.type === 'mine' ? `${cap(ITEMS[sl.terrain].name)}, ${sl.amount} left in the ground. ` : `Makes ${pl(m.recipe)}. `;
   const st = m.state === 'working' ? '<span class="ok">Running.</span>'
     : m.state === 'starved' ? `<span class="${m.bad >= 30 ? 'bad' : 'warn'}">Waiting for ${m.miss}.</span>`
     : m.state === 'depleted' ? '<span class="bad">Ran dry.</span>'
-    : m.state === 'full' ? `<span class="warn">Output is full. The belt already carries ${m.cap && m.cap < quotaNow() ? 'its own limit of ' + m.cap : 'the limit'}.</span>` : '';
+    : m.state === 'full' ? '<span class="warn">Output is full. The belt already carries the limit.</span>' : '';
   return what + st;
 }
 
@@ -450,6 +599,9 @@ function drawItem(item, x, y, s) {
   else if (it.shape === 'square' || it.shape === 'chip') ctx.rect(x - s, y - s, 2 * s, 2 * s);
   else if (it.shape === 'diamond') { ctx.moveTo(x, y - s * 1.25); ctx.lineTo(x + s * 1.25, y); ctx.lineTo(x, y + s * 1.25); ctx.lineTo(x - s * 1.25, y); ctx.closePath(); }
   else if (it.shape === 'hex') { for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx[i ? 'lineTo' : 'moveTo'](x + s * 1.15 * Math.cos(a), y + s * 1.15 * Math.sin(a)); } ctx.closePath(); }
+  else if (it.shape === 'bar') ctx.rect(x - s * 1.35, y - s * 0.7, s * 2.7, s * 1.4);
+  else if (it.shape === 'tri') { ctx.moveTo(x, y - s * 1.3); ctx.lineTo(x + s * 1.3, y + s); ctx.lineTo(x - s * 1.3, y + s); ctx.closePath(); }
+  else if (it.shape === 'star') { for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, r = s * (i % 2 ? 0.65 : 1.45); ctx[i ? 'lineTo' : 'moveTo'](x + r * Math.cos(a), y + r * Math.sin(a)); } ctx.closePath(); }
   else ctx.arc(x, y, s * 1.2, 0, 7);
   ctx.fill(); ctx.stroke();
   if (it.shape === 'ring' || it.shape === 'hex' || it.shape === 'chip') {
@@ -492,10 +644,11 @@ function draw() {
     } else {
       const edge = edgeOf(m), trouble = edge === css.bad;
       ctx.fillStyle = m.type === 'hq' ? '#4a4320' : css.floor2; ctx.fillRect(x - bs / 2, y - bs / 2, bs, bs);
-      if (m.type !== 'hq' && m.state === 'working') { ctx.fillStyle = 'rgba(116,211,145,.28)'; ctx.fillRect(x - bs / 2, y + bs / 2 - bs * m.prog, bs, bs * m.prog); }
+      if (m.type === 'store') { const f = m.stock / storeCap(m); ctx.fillStyle = 'rgba(244,197,49,.3)'; ctx.fillRect(x - bs / 2, y + bs / 2 - bs * f, bs, bs * f); }
+      else if (m.type !== 'hq' && m.state === 'working') { ctx.fillStyle = 'rgba(116,211,145,.28)'; ctx.fillRect(x - bs / 2, y + bs / 2 - bs * m.prog, bs, bs * m.prog); }
       ctx.strokeStyle = edge; ctx.lineWidth = trouble ? 4 : 3; ctx.strokeRect(x - bs / 2, y - bs / 2, bs, bs);
       ctx.fillStyle = css.ink; ctx.font = `${Math.round(bs * 0.4)}px ${css.display}`;
-      ctx.fillText({ mine: 'M', smelter: 'S', assembler: 'A', hq: 'D' }[m.type], x - bs * 0.2, y - bs * 0.14);
+      ctx.fillText({ mine: 'M', smelter: 'S', assembler: 'A', mill: 'L', store: 'W', market: '$', hq: 'D' }[m.type], x - bs * 0.2, y - bs * 0.14);
       drawItem(m.type === 'hq' ? S.order.item : outOf(sl), x + bs * 0.22, y - bs * 0.16, bs * 0.13);
       if (m.type !== 'hq') for (let l = 0; l < 3; l++) {
         ctx.fillStyle = l < m.level ? css.haz : css.joint;
@@ -529,7 +682,7 @@ function draw() {
 }
 
 /* ---------- walker's-eye view ---------- */
-const SIGN = { mine: 'MINE', smelter: 'SMELTER', assembler: 'ASSEMBLER', hq: 'DEPOT' };
+const SIGN = { mine: 'MINE', smelter: 'SMELTER', assembler: 'ASSEMBLER', mill: 'STEEL MILL', store: 'WAREHOUSE', market: 'MARKET', hq: 'DEPOT' };
 function edgeOf(m) {
   if (m.state === 'depleted' || (m.state === 'starved' && m.bad >= 30)) return css.bad;
   return m.type === 'hq' ? css.haz : m.state === 'working' ? css.ok : m.state === 'full' ? css.warn : css.dim;
@@ -586,9 +739,10 @@ function drawFP() {
       quad([P(mx1, 0, za), P(mx1, 2.2, za), P(mx1, 2.2, zb), P(mx1, 0, zb)], body, edge, 2);
       if (z - 1.5 > NEAR) {
         quad([P(mx1, 0, za), P(mx1, 2.2, za), P(mx2, 2.2, za), P(mx2, 0, za)], '#454d54', edge, 2);
-        if (m.type !== 'hq' && m.state === 'working') {
+        const fill = m.type === 'store' ? m.stock / storeCap(m) : m.type !== 'hq' && m.state === 'working' ? m.prog : 0;
+        if (fill > 0) {
           ctx.globalAlpha = fog(z) * 0.35;
-          quad([P(mx1, 0, za), P(mx1, 2.2 * m.prog, za), P(mx2, 2.2 * m.prog, za), P(mx2, 0, za)], css.ok);
+          quad([P(mx1, 0, za), P(mx1, 2.2 * fill, za), P(mx2, 2.2 * fill, za), P(mx2, 0, za)], m.type === 'store' ? css.haz : css.ok);
         }
       }
     } else {
@@ -626,7 +780,7 @@ function drawFP() {
     ctx.fillStyle = '#15181b'; ctx.fillRect(c[0] - sw / 2, c[1] - sh / 2, sw, sh);
     ctx.strokeStyle = edge; ctx.lineWidth = on ? 4 : 2; ctx.strokeRect(c[0] - sw / 2, c[1] - sh / 2, sw, sh);
     if (sw < 44) continue;
-    const text = m ? SIGN[m.type] + (m.type === 'hq' ? '' : ' ' + m.level) : sl.terrain ? `${ITEMS[sl.terrain].name.toUpperCase()} ${sl.amount}` : 'EMPTY PLOT';
+    const text = m ? SIGN[m.type] + (m.type === 'hq' ? '' : m.type === 'store' ? ` ${m.stock}/${storeCap(m)}` : ' ' + m.level) : sl.terrain ? `${ITEMS[sl.terrain].name.toUpperCase()} ${sl.amount}` : 'EMPTY PLOT';
     const icon = m ? (m.type === 'hq' ? S.order.item : outOf(sl)) : null;
     ctx.fillStyle = css.ink; ctx.font = `${Math.max(8, sh * 0.5)}px ${css.display}`;
     ctx.fillText(text, c[0] + (icon ? sh * 0.3 : 0), c[1] + 1, sw - sh * (icon ? 1 : 0.4));
@@ -655,13 +809,14 @@ function drawStats() {
   ctx.fillStyle = css.floor; ctx.fillRect(0, 0, w, h);
   ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.setLineDash([]);
   const st = stats(), hist = st.hist, n = hist.length, pad = 18;
-  const ids = Object.keys(ITEMS).filter(i => !RECIPES[i] || S.order.idx >= RECIPES[i].unlock);
+  const ids = Object.keys(ITEMS).filter(i => S.order.idx >= unlockOf(i));
   const text = (t, x, y, font, color, align) => { ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align || 'left'; ctx.fillText(t, x, y); };
   const head = `20px ${css.display}`, small = `400 14px ${css.body}`, body = `400 16px ${css.body}`, strong = `600 16px ${css.body}`;
 
   // what is on the belt right now, one bar per item
   const leftW = Math.max(250, Math.min(380, w * 0.28)), C = S.belt.length, cnt = {}; let full = 0;
   for (const it of S.belt) if (it) { cnt[it] = (cnt[it] || 0) + 1; full++; }
+  const held = {}; for (const sl of S.slots) if (sl.m && sl.m.type === 'store' && sl.m.stock) held[sl.m.recipe] = (held[sl.m.recipe] || 0) + sl.m.stock;
   const quota = quotaNow(), top = Math.max(quota, ...ids.map(i => cnt[i] || 0));
   text('ON THE BELT NOW', pad, 24, head, css.ink);
   text(`${full} of ${C} belt cells are full`, pad, 48, body, css.dim);
@@ -676,6 +831,7 @@ function drawStats() {
     ctx.fillStyle = css.joint; ctx.fillRect(bx, y - 0.5, bw, 1);
     if (v) { ctx.fillStyle = '#93a7b8'; ctx.beginPath(); ctx.roundRect(bx, y - bh / 2, bw * v / top, bh, [0, 4, 4, 0]); ctx.fill(); }
     text(String(v), bx + bw * v / top + 8, y + 1, strong, css.ink);
+    if (held[id]) text(`+${held[id]} stored`, bx + bw * v / top + 14 + ctx.measureText(String(v)).width, y + 1, small, css.dim);
   });
   const o = S.order;
   text(`Order ${o.idx + 1}: ${o.have} of ${o.need} ${pl(o.item)}`, pad, h - 34, body, css.ink);
@@ -731,6 +887,86 @@ function drawStats() {
   });
 }
 
+/* ---------- tech tree ---------- */
+// What is made from what, and which order has to be filled before each step opens up.
+// [column, row] for each item; rows run 0 to 4. Placed so no arrow passes behind a box.
+const TECH_POS = { cuore: [0, 0], cuplate: [1, 0], wire: [2, 0], ore: [0, 1], plate: [1, 1], circuit: [3, 1], gear: [2, 2], steel: [2, 3],
+  stone: [0, 4], brick: [1, 4], motor: [4, 1.5], furnace: [3, 3.5], engine: [5, 2.25], generator: [6, 2.9] };
+function drawTech() {
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = css.floor; ctx.fillRect(0, 0, w, h);
+  ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.setLineDash([]);
+  const text = (t, x, y, font, color, align, maxW) => { ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align || 'left'; ctx.fillText(t, x, y, maxW); };
+  const head = `20px ${css.display}`, small = `400 14px ${css.body}`, body = `400 16px ${css.body}`, strong = `600 16px ${css.body}`;
+  const box = (x, y, bw, bh, edge, dashed) => {
+    ctx.fillStyle = css.floor2; ctx.fillRect(x, y, bw, bh);
+    ctx.setLineDash(dashed ? [5, 5] : []); ctx.strokeStyle = edge; ctx.lineWidth = 2; ctx.strokeRect(x, y, bw, bh); ctx.setLineDash([]);
+  };
+  const idx = S.order.idx, pad = 18, gap = 10, open = i => idx >= unlockOf(i);
+  text('TECH TREE', pad, 24, head, css.ink);
+  text(idx < ORDERS.length ? `Filling an order opens the next step. You are on order ${idx + 1} of the first ${ORDERS.length}. A number on an arrow is how many are needed.`
+    : 'Everything is unlocked. Orders now repeat from gears up to generators, and grow each round. A number on an arrow is how many are needed.', pad, 48, body, css.dim, 'left', w - 2 * pad);
+  if (ui.paused) text('Stopped. Press Space to walk.', w - pad, 24, strong, css.bad, 'right');
+
+  // the scripted orders and what each one opens, five to a row
+  const oy = 66, oh = 46, ow = (w - 2 * pad - 4 * gap) / 5, orows = Math.ceil(ORDERS.length / 5);
+  ORDERS.forEach((o, i) => {
+    const x = pad + (i % 5) * (ow + gap), y = oy + Math.floor(i / 5) * (oh + 8), done = idx > i, cur = idx === i;
+    box(x, y, ow, oh, done ? css.ok : cur ? css.haz : css.joint, !done && !cur);
+    drawItem(o.item, x + 14, y + 14, 5.5);
+    text(`Order ${i + 1}: ${o.need} ${pl(o.item)}`, x + 28, y + 15, strong, done || cur ? css.ink : css.dim, 'left', ow - 28 - 58);
+    text(done ? 'filled' : cur ? `${S.order.have} / ${o.need}` : '', x + ow - 8, y + 15, small, done ? css.ok : css.haz, 'right');
+    const opens = Object.keys(ITEMS).filter(r => RECIPES[r] && unlockOf(r) === i + 1).map(pl);
+    if (i === 0) opens.push('assemblers'); if (unlockOf('steel') === i + 1) opens.push('steel mills'); if (i === ORDERS.length - 1) opens.push('endless orders');
+    text('Opens ' + opens.join(', '), x + 10, y + 33, small, css.dim, 'left', ow - 18);
+  });
+
+  // what is made from what
+  const bh = 46, by = h - bh - 10, gy = oy + orows * (oh + 8) + 8, gh = by - 12 - gy;
+  const nh = Math.max(34, Math.min(50, gh / 5.6)), colW = (w - 2 * pad) / 7, nw = Math.min(210, colW - 22);
+  const cx = i => pad + colW * (TECH_POS[i][0] + 0.5), cy = i => gy + nh / 2 + Math.max(0, gh - nh) * TECH_POS[i][1] / 4;
+  const badges = [];                               // how many are needed, on a disc at the arrowhead, drawn over the boxes
+  for (const r in RECIPES) for (const i in RECIPES[r].in) {
+    const x1 = cx(i) + nw / 2, y1 = cy(i), x2 = cx(r) - nw / 2, y2 = cy(r), n = RECIPES[r].in[i];
+    ctx.strokeStyle = open(r) ? css.dim : css.joint; ctx.lineWidth = 2; ctx.setLineDash(open(r) ? [] : [5, 5]);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]);
+    const a = Math.atan2(y2 - y1, x2 - x1);
+    ctx.fillStyle = open(r) ? css.dim : css.joint; ctx.beginPath(); ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - 9 * Math.cos(a - 0.45), y2 - 9 * Math.sin(a - 0.45)); ctx.lineTo(x2 - 9 * Math.cos(a + 0.45), y2 - 9 * Math.sin(a + 0.45)); ctx.fill();
+    if (n > 1) badges.push([x2 - 11 * Math.cos(a), y2 - 11 * Math.sin(a), n, open(r)]);
+  }
+  for (const i in TECH_POS) {
+    const x = cx(i) - nw / 2, y = cy(i) - nh / 2, ok = open(i), r = RECIPES[i], u = unlockOf(i);
+    box(x, y, nw, nh, ok ? css.ok : u === idx + 1 ? css.haz : css.joint, !ok);
+    ctx.globalAlpha = ok ? 1 : 0.45; drawItem(i, x + 16, y + nh / 2, 7); ctx.globalAlpha = 1;
+    text(cap(ITEMS[i].name), x + 32, y + nh / 2 - 9, strong, ok ? css.ink : css.dim, 'left', nw - 40);
+    const how = r ? `${cap(TYPE[r.by])}, ${r.time} s${r.n > 1 ? ', makes ' + r.n : ''}` : 'Mine on a deposit';
+    text(ok ? how : `${r ? cap(TYPE[r.by]) : 'Mine'}, after order ${u}`, x + 32, y + nh / 2 + 10, small, ok ? css.dim : u === idx + 1 ? css.haz : css.dim, 'left', nw - 40);
+  }
+  for (const [bx, by2, n, on] of badges) {
+    ctx.fillStyle = css.floor; ctx.strokeStyle = on ? css.dim : css.joint; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(bx, by2, 8.5, 0, 7); ctx.fill(); ctx.stroke();
+    text(String(n), bx, by2 + 1, `600 13px ${css.body}`, on ? css.ink : css.dim, 'center');
+  }
+
+  // buildings
+  const u = unl(), madeBy = b => Object.keys(RECIPES).filter(r => RECIPES[r].by === b), openOf = b => `${madeBy(b).filter(open).length} of ${madeBy(b).length} products open`;
+  const B = [['Mine', COST.mine, true, 'On an ore or stone deposit'], ['Smelter', COST.smelter, true, openOf('smelter')],
+    ['Assembler', COST.assembler, idx >= 1, openOf('assembler'), 'After order 1', idx === 0],
+    ['Steel mill', COST.mill, open('steel'), '2 iron plates make a steel bar', `After order ${unlockOf('steel')}`, idx + 1 === unlockOf('steel')],
+    ['Warehouse', COST.store, u.store, `Stores one item, ${STORE_PER_LEVEL} a level`, 'When the belt limit holds up a smelter or assembler', true],
+    ['Market', COST.market, u.market, 'Sells one item at half value', u.store ? `When you hold $${MARKET_AT} (now $${S.credits})` : `After warehouses, when you hold $${MARKET_AT}`, u.store]];
+  const bw6 = (w - 2 * pad - 5 * gap) / 6;
+  B.forEach(([name, cost, ok, note, need, next], i) => {
+    const x = pad + i * (bw6 + gap);
+    box(x, by, bw6, bh, ok ? css.ok : next ? css.haz : css.joint, !ok);
+    text(`${name}  $${cost}`, x + 10, by + 15, strong, ok ? css.ink : css.dim, 'left', bw6 - 18);
+    text(ok ? note : need, x + 10, by + 33, small, ok || !next ? css.dim : css.haz, 'left', bw6 - 18);
+  });
+}
+
 /* ---------- page ---------- */
 const $ = id => document.getElementById(id), last = {};
 function put(id, html) { if (last[id] !== html) { last[id] = html; $(id).innerHTML = html; } }
@@ -740,7 +976,10 @@ function render() {
   put('sCredits', '$' + S.credits);
   put('sSession', (ui.session / 1609.344).toFixed(2) + ' mi');
   put('sTotal', (S.walked / 1609.344).toFixed(1) + ' mi');
-  put('view', S.view === 'fp' ? 'Show the belt charts' : S.view === 'stats' ? 'Show the overhead map' : 'Show the walking view');
+  const under = isPage() ? S.back || 'top' : S.view;
+  put('view', isPage() ? (under === 'fp' ? 'Back to the walking view' : 'Back to the overhead map') : under === 'fp' ? 'Show the overhead map' : 'Show the walking view');
+  put('statsBtn', S.view === 'stats' ? 'Hide production charts' : 'Production charts');
+  put('techBtn', S.view === 'tech' ? 'Hide tech tree' : 'Tech tree');
   put('sPace', S.mph.toFixed(1) + ' mph' + (ui.fast ? ' &times;4' : ''));
   put('sState', ui.paused ? 'STOPPED' : S.dir > 0 ? 'WALKING &rarr;' : '&larr; WALKING');
   $('sState').className = ui.paused ? 'stop' : 'walk';
@@ -897,7 +1136,11 @@ function moveLoad() {
   sessSave(); $('moveIn').value = '';
   $('moveMsg').textContent = 'Loaded. This copy now has that factory. Esc closes this.';
 }
-function toggleView() { S.view = S.view === 'fp' ? 'stats' : S.view === 'stats' ? 'top' : 'fp'; save(); }
+// V swaps the overhead map and the walking view. P opens the production charts and T the tech
+// tree; the same key again (or V) goes back to whichever of the two views you were on.
+const isPage = () => S.view === 'stats' || S.view === 'tech';
+function toggleView() { S.view = isPage() ? S.back || 'top' : S.view === 'fp' ? 'top' : 'fp'; save(); }
+function togglePage(pg) { if (S.view === pg) S.view = S.back || 'top'; else { if (!isPage()) S.back = S.view === 'fp' ? 'fp' : 'top'; S.view = pg; } save(); }
 function boot(saved) {
   S = saved && saved.v === 1 && Array.isArray(saved.slots) ? saved : load() || newGame();
   cv = $('cv'); ctx = cv.getContext('2d');
@@ -918,8 +1161,10 @@ function boot(saved) {
     else if (k === 'Escape' || k === 'Backspace' || k === '0') ui.sub = null;
     else if (k === '=' || k === '+') S.mph = Math.min(6, Math.round(S.mph * 10 + 1) / 10);
     else if (k === '-' || k === '_') S.mph = Math.max(0.5, Math.round(S.mph * 10 - 1) / 10);
-    else if (k === 't') ui.fast = !ui.fast;
+    else if (k === 'f') ui.fast = !ui.fast;
+    else if (k === 't') togglePage('tech');
     else if (k === 'v') toggleView();
+    else if (k === 'p') togglePage('stats');
     else return;
     e.preventDefault();
   });
@@ -933,6 +1178,8 @@ function boot(saved) {
     try { navigator.clipboard.writeText($('moveOut').value).then(() => done(true), () => done(false)); } catch (e) { done(false); }
   });
   $('view').addEventListener('click', () => { toggleView(); $('view').blur(); });
+  $('statsBtn').addEventListener('click', () => { togglePage('stats'); $('statsBtn').blur(); });
+  $('techBtn').addEventListener('click', () => { togglePage('tech'); $('techBtn').blur(); });
   $('reset').addEventListener('click', () => {
     if (Date.now() - ui.armed < 4000) { sessEnd(); S = newGame(); ui.paused = true; ui.armed = 0; save(); $('reset').textContent = 'New factory'; }
     else { ui.armed = Date.now(); $('reset').textContent = 'Click again to wipe this factory'; setTimeout(() => { $('reset').textContent = 'New factory'; }, 4000); }
@@ -947,7 +1194,7 @@ function boot(saved) {
   const frame = now => {
     let rem = Math.min(0.25, (now - prev) / 1000) * (ui.fast ? 4 : 1); prev = now;
     if (!ui.paused) while (rem > 1e-6) { const h = Math.min(0.1, rem); advance(h); rem -= h; }
-    render(); if (S.view === 'fp') drawFP(); else if (S.view === 'stats') drawStats(); else draw();
+    render(); if (S.view === 'fp') drawFP(); else if (S.view === 'stats') drawStats(); else if (S.view === 'tech') drawTech(); else draw();
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
@@ -956,7 +1203,7 @@ if (typeof document !== 'undefined') {
   const hot = window.claude && window.claude.hot;
   if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
 } else {
-  module.exports = { init() { S = newGame(); return S; }, get S() { return S; }, ui, advance, choose, menu, todos, advise, sel, SPACING };
+  module.exports = { init() { S = newGame(); return S; }, get S() { return S; }, wouldUse, wouldStarve, mk, price, RECIPES, ITEMS, ORDERS, orderAt, storeCap, ui, advance, choose, menu, todos, advise, sel, SPACING };
 }
 </script>
 </body>
