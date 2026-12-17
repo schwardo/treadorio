@@ -47,7 +47,8 @@ h2{margin:0 0 2px;font:22px/1.1 var(--display);letter-spacing:.04em;text-wrap:ba
 #todoList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
 #todoList li{display:flex;gap:10px;align-items:baseline;padding:4px 10px;border-left:6px solid var(--joint);background:var(--floor)}
 #todoList li.s2{border-color:var(--bad)} #todoList li.s1{border-color:var(--warn)} #todoList li.tip{border-color:var(--haz)} #todoList li.fine{border-color:var(--ok);color:var(--dim)}
-#todoList li.pick{border-color:var(--ink);outline:2px solid var(--ink);outline-offset:-2px}
+#todoList li.pick{border-color:var(--ink)}
+#todoList mark{background:var(--ink);color:var(--floor);padding:0 5px;border-radius:2px} #todoList mark span{color:inherit}
 #todoList .bad{color:var(--bad)} #todoList .warn{color:var(--warn)} #todoList .ok{color:var(--ok)}
 .stat small{font:400 15px var(--body);color:var(--dim);text-transform:none;letter-spacing:0}
 #todoList .eta{flex:none;width:8.2em;font-variant-numeric:tabular-nums;color:var(--dim)}
@@ -535,28 +536,50 @@ function stateHtml(m) {
     : m.state === 'full' ? '<span class="warn">Output is full. The belt already carries the limit.</span>' : '';
 }
 
-/* ---------- buildings list: B opens it, Up and Down step through, the map marks the one chosen ---------- */
-const BLD_ROWS = 4;
-const bldList = () => S.slots.map((sl, si) => sl.m ? si : -1).filter(si => si >= 0);
+/* ---------- buildings list: B opens it; buildings are grouped by type and product, Up and Down
+   step through them one at a time in that order, and the map marks the one chosen ---------- */
+const BLD_ROWS = 4, BLD_ORDER = ['hq', 'mine', 'smelter', 'assembler', 'mill', 'store', 'market'];
+const BLD_VERB = { mine: 'digging', smelter: 'making', assembler: 'making', mill: 'making', store: 'storing', market: 'selling' };
+// One group per type and product, in a fixed order; each holds its plots in loop order.
+function bldGroups() {
+  const by = {}, items = Object.keys(ITEMS);
+  S.slots.forEach((sl, si) => {
+    if (!sl.m) return;
+    const item = sl.m.type === 'hq' ? null : outOf(sl), key = sl.m.type + '/' + item;
+    (by[key] = by[key] || { type: sl.m.type, item, plots: [] }).plots.push(si);
+  });
+  return Object.values(by).sort((a, b) => BLD_ORDER.indexOf(a.type) - BLD_ORDER.indexOf(b.type) || items.indexOf(a.item) - items.indexOf(b.item));
+}
+const bldList = () => bldGroups().flatMap(g => g.plots);
 function bldToggle() {
   if (ui.bld != null) { ui.bld = null; return; }
-  const list = bldList(), here = sel(), N = S.slots.length;
-  ui.bld = list.reduce((a, si) => mod((si - here) * S.dir, N) < mod((a - here) * S.dir, N) ? si : a, list[0]);   // the next one you will reach
+  ui.bld = bldList()[0];
   if (S.view !== 'top') { S.view = 'top'; save(); }
 }
 function bldStep(d) {
   const list = bldList(), i = list.indexOf(ui.bld);
   ui.bld = list[mod((i < 0 ? 0 : i) + d, list.length)];
 }
-function bldLine(si) {
-  const sl = S.slots[si], m = sl.m, name = cap(TYPE[m.type]);
-  if (m.type === 'hq') return `<b>${name}.</b> Order ${S.order.idx + 1}: ${S.order.have} of ${S.order.need} ${pl(S.order.item)}. Belt limit ${quotaNow()} of each item.`;
-  const head = `<b>${name}, level ${m.level}.</b> `;
-  if (m.type === 'store') return head + `Stores ${pl(m.recipe)}: ${m.stock} of ${storeCap(m)}.`;
-  if (m.type === 'market') return head + `Sells ${pl(m.recipe)} at $${price(m.recipe)}, one every ${+(MARKET_TIME / LVL[m.level]).toFixed(1)} s at most. Sold ${m.sold || 0}.`;
-  if (m.type === 'mine') return head + `${cap(ITEMS[sl.terrain].name)}, ${sl.amount} left. ` + stateHtml(m);
-  const r = RECIPES[m.recipe];
-  return head + `Makes ${pl(m.recipe)}, ${+(r.time / LVL[m.level]).toFixed(1)} s each. ` + stateHtml(m);
+function bldState(sl) {
+  const m = sl.m;
+  if (m.type === 'store') return `holds ${m.stock} of ${storeCap(m)}`;
+  if (m.type === 'market') return `sold ${m.sold || 0}`;
+  const st = m.state === 'working' ? '<span class="ok">running</span>'
+    : m.state === 'starved' ? `<span class="${m.bad >= 30 ? 'bad' : 'warn'}">waiting for ${m.miss}</span>`
+    : m.state === 'depleted' ? '<span class="bad">ran dry</span>'
+    : m.state === 'full' ? '<span class="warn">output full</span>' : 'idle';
+  return m.type === 'mine' ? `${sl.amount} left, ${st}` : st;
+}
+function bldRow(g) {
+  if (g.type === 'hq') return `<b>Depot.</b> Order ${S.order.idx + 1}: ${S.order.have} of ${S.order.need} ${pl(S.order.item)}. Belt limit ${quotaNow()} of each item.`;
+  const n = g.plots.length, L = loopLen();
+  const head = `<b>${n} ${TYPE[g.type]}${n === 1 ? '' : 's'} ${BLD_VERB[g.type]} ${pl(g.item)}.</b> `;
+  return head + g.plots.map(si => {
+    const sl = S.slots[si], t = `Plot ${si + 1}, level ${sl.m.level}, ${bldState(sl)}`;
+    if (si !== ui.bld) return t;
+    const fwd = mod((si * SPACING - S.pos) * S.dir, L), back = L - fwd;
+    return `<mark>${t}, ${Math.min(fwd, back) < SPACING / 2 ? 'here' : fwd <= back ? eta(fwd) + ' ahead' : eta(back) + ' behind'}</mark>`;
+  }).join(' &middot; ');
 }
 
 /* ---------- saving ---------- */
@@ -758,6 +781,9 @@ function draw() {
   });
   // the building picked in the buildings list: a white frame that breathes
   if (ui.bld != null && S.slots[ui.bld] && S.slots[ui.bld].m) {
+    const grp = bldGroups().find(q => q.plots.includes(ui.bld));          // the rest of its group, thinly
+    ctx.strokeStyle = css.ink; ctx.lineWidth = 2;
+    if (grp) for (const si of grp.plots) if (si !== ui.bld) { const q = plots[si], c = bs / 2 + 4; ctx.strokeRect(q.bx - c, q.by - c, 2 * c, 2 * c); }
     const p = plots[ui.bld], b = bs / 2 + 9 + 3 * Math.sin(Date.now() / 220);
     ctx.strokeStyle = '#14171a'; ctx.lineWidth = 8; ctx.strokeRect(p.bx - b, p.by - b, 2 * b, 2 * b);
     ctx.strokeStyle = css.ink; ctx.lineWidth = 4; ctx.strokeRect(p.bx - b, p.by - b, 2 * b, 2 * b);
@@ -1097,14 +1123,12 @@ function render() {
     return `<button class="opt" type="button" id="opt${i}" data-i="${i}" ${o.lock ? 'disabled' : ''}><span class="key">${i + 1}</span><span>${o.label}${note}</span></button>`;
   }).join(''));
   if (ui.bld != null) {
-    const all = bldList(), L = loopLen();
-    if (!all.includes(ui.bld)) ui.bld = all.find(si => si > ui.bld) ?? all[0];
-    const at = all.indexOf(ui.bld), pg = Math.floor(at / BLD_ROWS);
-    put('sideTitle', `Buildings <small style="font:400 16px var(--body);color:var(--dim)">${at + 1} of ${all.length}. Up and Down step through, B closes</small>`);
-    put('todoList', all.slice(pg * BLD_ROWS, pg * BLD_ROWS + BLD_ROWS).map(si => {
-      const fwd = mod((si * SPACING - S.pos) * S.dir, L), back = L - fwd;
-      return `<li class="${si === ui.bld ? 'pick' : ''}"><span class="eta">${Math.min(fwd, back) < SPACING / 2 ? 'here' : fwd <= back ? eta(fwd) + ' ahead' : eta(back) + ' behind'}</span><span>${bldLine(si)}</span></li>`;
-    }).join(''));
+    const groups = bldGroups(), all = groups.flatMap(g => g.plots);
+    if (!all.includes(ui.bld)) ui.bld = all[0];
+    const gi = groups.findIndex(g => g.plots.includes(ui.bld)), pg = Math.floor(gi / BLD_ROWS), pages = Math.ceil(groups.length / BLD_ROWS);
+    put('sideTitle', `Buildings <small style="font:400 16px var(--body);color:var(--dim)">${all.indexOf(ui.bld) + 1} of ${all.length}${pages > 1 ? `, page ${pg + 1} of ${pages}` : ''}. Up and Down step through, B closes</small>`);
+    put('todoList', groups.slice(pg * BLD_ROWS, pg * BLD_ROWS + BLD_ROWS).map((g, i) =>
+      `<li class="${pg * BLD_ROWS + i === gi ? 'pick' : ''}"><span>${bldRow(g)}</span></li>`).join(''));
     put('toast', Date.now() - ui.msgT < 6000 ? ui.msg : '');
     return;
   }
