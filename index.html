@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treadline</title>
-<meta name="claude:search" content="Treadline is a factory game made to be played while walking on a treadmill. You walk around a looped conveyor belt, and at each plot you pass you press a number key to build or fix a mine, smelter, assembler, steel mill, warehouse or market so orders get filled. The belt snakes across a painted factory floor as a closed space-filling curve, with a green pedestrian lane beside a black belt, and switches between an overhead map and a first-person walking view, with separate pages for charts of what is on the belt and how fast each item is made and used, and for a tech tree of what each order unlocks. Tab opens a checklist for jotting ideas. An idle or automation game with almost no input, in the spirit of factory builders.">
+<title>Treadorio</title>
+<meta name="claude:search" content="Treadorio is a factory game made to be played while walking on a treadmill. You walk around a looped conveyor belt, and at each plot you pass you press a number key to build or fix a mine, smelter, assembler, steel mill, warehouse or market so orders get filled. The belt snakes across a painted factory floor as a closed space-filling curve, with a green pedestrian lane beside a black belt, and switches between an overhead map and a first-person walking view, with separate pages for charts of what is on the belt and how fast each item is made and used, and for a tech tree of what each order unlocks. Tab opens a checklist for jotting ideas. An idle or automation game with almost no input, in the spirit of factory builders.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;600&family=Saira+Stencil+One&display=swap" rel="stylesheet">
 <style>
@@ -81,7 +81,7 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
 </head>
 <body>
 <header>
-  <div class="brand">TREADLINE</div>
+  <div class="brand">TREADORIO</div>
   <div class="stat">Credits <b id="sCredits">$0</b></div>
   <div class="stat">This session <b id="sSession">0.00 mi</b></div>
   <div class="stat">All time <b id="sTotal">0.0 mi</b></div>
@@ -142,7 +142,7 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
 <script>
 'use strict';
 /* ---------- rules ---------- */
-const SPACING = 20, K = 4, BELT_DT = 0.5, OUTCAP = 4, MAXSLOTS = 40, SAVE_KEY = 'treadline-v1';
+const SPACING = 20, K = 4, BELT_DT = 0.5, OUTCAP = 4, MAXSLOTS = 40, SAVE_KEY = 'treadline-v1'; // storage keys and the export marker keep the game's first name (Treadline) so existing saves still load
 const MINE_TIME = 6, LVL = [0, 1, 1.6, 2.5], UPMULT = [0, 0, 1.5, 3];
 const COST = { mine: 40, smelter: 50, assembler: 80, mill: 120, store: 60, market: 100 };
 const DIG_COST = 80, DIG_STONE = 100;   // turning an empty plot into a stone deposit
@@ -1299,7 +1299,7 @@ function moveToggle(show) {
 function moveLoad() {
   let d = null; try { d = JSON.parse($('moveIn').value); } catch (e) {}
   if (!d || d.treadline !== 1 || !d.S || d.S.v !== 1 || !Array.isArray(d.S.slots) || !Array.isArray(d.S.belt)) {
-    $('moveMsg').textContent = 'That is not a Treadline factory. Copy the whole text from step 1 and paste it again.'; return;
+    $('moveMsg').textContent = 'That is not a Treadorio factory. Copy the whole text from step 1 and paste it again.'; return;
   }
   sessEnd(); S = d.S; ui.paused = true; ui.sub = null; ui.lastSel = -1; save();
   const have = new Set(ideas.map(i => i.id));
