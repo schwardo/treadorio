@@ -1,0 +1,12 @@
+{
+  "name": "treadorio",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/saves.test.js",
+    "dev": "node dev/server.js"
+  },
+  "dependencies": {
+    "@vercel/blob": "^2.9.0"
+  }
+}

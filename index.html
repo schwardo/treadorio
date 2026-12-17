@@ -62,7 +62,13 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
 #view:hover,#view:focus-visible,#statsBtn:hover,#statsBtn:focus-visible,#techBtn:hover,#techBtn:focus-visible,#ideasBtn:hover,#ideasBtn:focus-visible,#moveBtn:hover,#moveBtn:focus-visible{color:var(--ink);border-color:var(--haz);outline:none}
 [hidden]{display:none!important}
 #move textarea{width:100%;height:74px;font:13px/1.3 ui-monospace,monospace;color:var(--ink);background:var(--floor);border:2px solid var(--joint);border-radius:3px;padding:6px;resize:none}
-#move textarea:focus{outline:none;border-color:var(--haz)}
+#move textarea:focus,#move input:focus{outline:none;border-color:var(--haz)}
+#move input{width:100%;font:17px/1.3 ui-monospace,monospace;letter-spacing:.04em;color:var(--ink);background:var(--floor);border:2px solid var(--joint);border-radius:3px;padding:6px}
+#move{overflow-y:auto}
+#cloud{display:flex;flex-direction:column;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--joint)}
+#move h2{margin:0}
+#moveBox[open]{display:flex;flex-direction:column;gap:8px}
+#moveBox summary{font:22px/1.1 var(--display);letter-spacing:.04em;color:var(--ink);cursor:pointer}
 #move button{align-self:flex-start;font:600 17px var(--body);color:#1d1f21;background:var(--haz);border:0;border-radius:3px;padding:6px 14px;cursor:pointer}
 #move button:focus-visible{outline:2px solid var(--ink)}
 #ideas,#move{position:absolute;top:12px;right:12px;width:min(540px,calc(100% - 24px));max-height:calc(100% - 24px);display:flex;flex-direction:column;gap:8px;padding:14px 16px;background:var(--floor2);border:2px solid var(--haz);border-radius:4px}
@@ -93,7 +99,19 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
   <canvas id="cv" aria-label="The factory loop seen from above"></canvas>
   <div id="toast" role="status"></div>
   <div id="move" hidden>
-    <h2>Move this factory to another copy of the page</h2>
+    <div id="cloud" hidden>
+      <h2>Save code</h2>
+      <p>This factory is saved on the server under this code. Keep the code somewhere safe. Anyone who has it can load and change this factory, and without it the save cannot be found again.</p>
+      <input id="cloudCode" type="text" readonly aria-label="Your save code">
+      <button id="cloudCopy" type="button">Copy the code</button>
+      <p>To carry on with a factory from another browser or device, type its code here. That replaces the factory in this browser.</p>
+      <input id="cloudIn" type="text" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" aria-label="A save code from another browser">
+      <button id="cloudUse" type="button">Load that factory</button>
+      <p id="cloudMsg" role="status"></p>
+      <button id="cloudKeep" type="button" hidden>Keep the factory in this browser instead</button>
+    </div>
+    <details id="moveBox" open>
+    <summary>Move this factory to another copy of the page</summary>
     <p>1. In the copy you are leaving, copy this text. It holds the factory, and any ideas and sessions kept only in that browser.</p>
     <textarea id="moveOut" readonly aria-label="This factory as text"></textarea>
     <button id="moveCopy" type="button">Copy it</button>
@@ -101,6 +119,7 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
     <textarea id="moveIn" aria-label="Paste a factory here"></textarea>
     <button id="moveLoad" type="button">Load the pasted factory</button>
     <p id="moveMsg" role="status">Esc closes this.</p>
+    </details>
   </div>
   <div id="ideas" hidden>
     <h2>Ideas for after the walk</h2>
@@ -1185,7 +1204,7 @@ function render() {
 const IDEAS_KEY = 'treadline-ideas';
 let ideas = [], ideaDb = null, ideaNote = '';
 function ideasLocal() { try { return JSON.parse(localStorage.getItem(IDEAS_KEY)) || []; } catch (e) { return []; } }
-function ideasKeep() { if (!ideaDb) try { localStorage.setItem(IDEAS_KEY, JSON.stringify(ideas)); } catch (e) {} }
+function ideasKeep() { if (!ideaDb) { try { localStorage.setItem(IDEAS_KEY, JSON.stringify(ideas)); } catch (e) {} cloudPush(); } }
 function renderIdeas() {
   const ul = $('ideaList'); ul.textContent = '';
   for (const it of ideas) {
@@ -1228,6 +1247,7 @@ async function ideasInit() {
     e.target.value = ''; ideasToggle(false);
   });
   $('ideasBtn').addEventListener('click', () => ideasToggle());
+  if (ONLINE) { ideaNote = ''; sessNote = 'Ideas and the session log are saved with your save code.'; renderIdeas(); return; }
   // The viewer may attach window.claude after this script starts, and use() can take a while to answer.
   let db = null, why = 'this copy of the page has no saved-data service';
   ideaNote = 'Saved in this browser for now; looking for the saved list.'; renderIdeas();
@@ -1266,6 +1286,7 @@ function factorySummary() {
 }
 function sessSave() {
   const now = Date.now(), state = JSON.parse(JSON.stringify(S)), db = ideaDb;
+  cloudPush();
   if (db && !sessBusy) {
     sessBusy = true;
     const jobs = [db.doc('factory/current').set({ at: now, ...factorySummary(), state })];
@@ -1287,6 +1308,105 @@ function sessRow(now) {
     ordersFilled: S.order.idx - sess.o0, ...factorySummary() };
 }
 function sessEnd() { sessSave(); sess = null; ui.session = 0; try { localStorage.removeItem(SESS_KEY); } catch (e) {} }
+/* ---------- saving to the server under a save code ---------- */
+// Only on the hosted site (treador.io). The browser makes up a random code the first time and
+// the server keeps one save per code: the factory, the ideas and the session log. There are no
+// accounts yet, so the code is the whole key. Each save says which earlier save it follows
+// (`prev`); if another browser has saved since, the server refuses and this page says so.
+const ONLINE = typeof location !== 'undefined' && /^treador\.io$|\.vercel\.app$|^localhost$/.test(location.hostname);
+const CODE_KEY = 'treadorio-code', SYNC_KEY = 'treadorio-sync', CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const cloud = { code: null, at: null, ready: false, busy: false, again: false, hold: false, stale: null, sent: '', note: 'Nothing is saved yet. The first save happens once you start walking.' };
+function codeNew() {
+  const b = crypto.getRandomValues(new Uint8Array(20));
+  return codeClean(Array.from(b, x => CODE_ABC[x & 31]).join(''));
+}
+function codeClean(text) {
+  const t = String(text || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (t.length !== 20 || [...t].some(c => !CODE_ABC.includes(c))) return null;
+  return t.match(/.{5}/g).join('-');
+}
+function cloudSay(text) { cloud.note = text; if (typeof document !== 'undefined') { $('cloudMsg').textContent = text; $('cloudKeep').hidden = cloud.stale == null; } }
+function cloudShow() { $('cloud').hidden = false; $('cloudCode').value = cloud.code || ''; cloudSay(cloud.note); }
+function cloudRemember() { try { localStorage.setItem(CODE_KEY, cloud.code); localStorage.setItem(SYNC_KEY, JSON.stringify({ code: cloud.code, at: cloud.at })); } catch (e) {} }
+function cloudCall(method, code, body) {
+  return fetch('/api/save', { method, cache: 'no-store', headers: { authorization: 'Bearer ' + code, 'content-type': 'application/json' }, body: body && JSON.stringify(body) })
+    .then(async r => ({ status: r.status, body: await r.json().catch(() => ({})) }));
+}
+function cloudDoc() {
+  const log = localLog(), ids = Object.keys(log).sort().slice(-400), kept = {};
+  for (const id of ids) kept[id] = log[id];
+  return { S, ideas, log: kept };
+}
+async function cloudPush() {
+  if (!ONLINE || !cloud.ready || cloud.hold || cloud.stale != null) return;
+  if (cloud.at == null && !S.t) return; // an untouched new factory is not worth a save
+  if (cloud.busy) { cloud.again = true; return; }
+  const data = cloudDoc(), text = JSON.stringify(data);
+  if (text === cloud.sent) return;
+  cloud.busy = true;
+  try {
+    const r = await cloudCall('PUT', cloud.code, { prev: cloud.at, data });
+    if (r.status === 200) { cloud.at = r.body.at; cloud.sent = text; cloudRemember(); cloudSay('Saved to the server at ' + new Date().toLocaleTimeString() + '.'); }
+    else if (r.status === 409) {
+      cloud.stale = r.body.at;
+      cloudSay('Another browser has saved this factory since this page loaded it, so this page has stopped saving. Reload the page to carry on from that save.');
+      ui.msg = 'Not saving: this factory was saved from another browser. Open Save code.'; ui.msgT = Date.now();
+    }
+    else cloudSay('The server did not take the save (' + (r.body.error || r.status) + '). It is still kept in this browser.');
+  } catch (e) { cloudSay('The server could not be reached. The factory is kept in this browser and will be sent when it can be.'); }
+  cloud.busy = false;
+  if (cloud.again) { cloud.again = false; cloudPush(); }
+}
+// Put a save from the server in place of what this browser holds.
+function cloudApply(doc) {
+  const d = doc.data;
+  cloud.hold = true;
+  sessEnd(); S = d.S; ui.paused = true; ui.sub = null; ui.lastSel = -1; save();
+  ideas = (Array.isArray(d.ideas) ? d.ideas : []).filter(it => it && it.id)
+    .map(it => ({ id: String(it.id), text: String(it.text || ''), done: !!it.done, at: +it.at || Date.now() }));
+  ideasKeep(); renderIdeas();
+  try { localStorage.setItem(SESS_LOG, JSON.stringify(d.log && typeof d.log === 'object' ? d.log : {})); } catch (e) {}
+  cloud.hold = false; cloud.at = doc.at; cloud.stale = null; cloud.sent = JSON.stringify(cloudDoc()); cloudRemember();
+}
+const goodSave = doc => doc && doc.data && doc.data.S && doc.data.S.v === 1 && Array.isArray(doc.data.S.slots) && Array.isArray(doc.data.S.belt);
+async function cloudUse() {
+  const code = codeClean($('cloudIn').value);
+  if (!code) { cloudSay('That is not a save code. A code is 20 letters and digits, like the one above.'); return; }
+  if (code === cloud.code) { cloudSay('That is the code this browser already uses.'); return; }
+  let r = null; try { r = await cloudCall('GET', code); } catch (e) {}
+  if (!r) { cloudSay('The server could not be reached. Try again.'); return; }
+  if (r.status === 404) { cloudSay('Nothing is saved under that code. Check it and try again.'); return; }
+  if (r.status !== 200 || !goodSave(r.body)) { cloudSay('That save could not be loaded (' + (r.body.error || r.status) + ').'); return; }
+  cloud.code = code; cloud.ready = true; cloudApply(r.body);
+  $('cloudIn').value = ''; $('cloudCode').value = code;
+  cloudSay('Loaded. This browser now has that factory and saves to that code.');
+}
+async function cloudInit() {
+  if (!ONLINE) return;
+  $('moveBtn').textContent = 'Save code'; $('moveBox').open = false;
+  $('cloudUse').addEventListener('click', cloudUse);
+  $('cloudIn').addEventListener('keydown', e => { if (e.key === 'Enter') cloudUse(); });
+  $('cloudCopy').addEventListener('click', () => {
+    const done = ok => cloudSay(ok ? 'Code copied.' : 'Could not copy. Click in the box above, press Ctrl+A then Ctrl+C.');
+    try { navigator.clipboard.writeText(cloud.code).then(() => done(true), () => done(false)); } catch (e) { done(false); }
+  });
+  $('cloudKeep').addEventListener('click', () => { cloud.at = cloud.stale; cloud.stale = null; cloud.sent = ''; cloudSay('Saving the factory in this browser over the other one.'); cloudPush(); });
+  let sync = null;
+  try { cloud.code = codeClean(localStorage.getItem(CODE_KEY)); sync = JSON.parse(localStorage.getItem(SYNC_KEY)); } catch (e) {}
+  if (!cloud.code) { cloud.code = codeNew(); try { localStorage.setItem(CODE_KEY, cloud.code); } catch (e) {} }
+  if (sync && sync.code === cloud.code && typeof sync.at === 'number') cloud.at = sync.at;
+  let r = null; try { r = await cloudCall('GET', cloud.code); } catch (e) {}
+  if (!r || (r.status !== 200 && r.status !== 404)) {
+    cloudSay('The server could not be reached. The factory is kept in this browser and will be sent when it can be.');
+  } else {
+    // A save this browser has not seen was written elsewhere with the same code: take it.
+    if (r.status === 200 && goodSave(r.body) && r.body.at !== cloud.at) { cloudApply(r.body); cloudSay('Loaded the latest save from the server.'); }
+  }
+  cloud.ready = true;
+  cloudPush();
+  setInterval(cloudPush, 30000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') cloudPush(); });
+}
 /* ---------- moving a factory between copies of the page ---------- */
 function localLog() { try { return JSON.parse(localStorage.getItem(SESS_LOG)) || {}; } catch (e) { return {}; } }
 function moveToggle(show) {
@@ -1294,7 +1414,8 @@ function moveToggle(show) {
   if (box.hidden) return;
   $('ideas').hidden = true; sessSave();
   $('moveOut').value = JSON.stringify({ treadline: 1, S, ideas: ideaDb ? [] : ideas, log: localLog() });
-  $('moveMsg').textContent = 'Esc closes this.'; $('moveOut').focus(); $('moveOut').select();
+  $('moveMsg').textContent = 'Esc closes this.';
+  if (ONLINE) cloudShow(); else { $('moveOut').focus(); $('moveOut').select(); }
 }
 function moveLoad() {
   let d = null; try { d = JSON.parse($('moveIn').value); } catch (e) {}
@@ -1363,6 +1484,7 @@ function boot(saved) {
   cv.addEventListener('mouseleave', () => { ui.mx = null; });
   $('moveBtn').addEventListener('click', () => { moveToggle(); $('moveBtn').blur(); });
   $('moveLoad').addEventListener('click', moveLoad);
+  cloudInit();
   $('moveCopy').addEventListener('click', () => {
     const done = ok => { $('moveMsg').textContent = ok ? 'Copied. Now open the other copy and paste it in step 2.' : 'Could not copy. Click in the box above, press Ctrl+A then Ctrl+C.'; };
     try { navigator.clipboard.writeText($('moveOut').value).then(() => done(true), () => done(false)); } catch (e) { done(false); }
@@ -1371,7 +1493,7 @@ function boot(saved) {
   $('statsBtn').addEventListener('click', () => { togglePage('stats'); $('statsBtn').blur(); });
   $('techBtn').addEventListener('click', () => { togglePage('tech'); $('techBtn').blur(); });
   $('reset').addEventListener('click', () => {
-    if (Date.now() - ui.armed < 4000) { sessEnd(); S = newGame(); ui.paused = true; ui.armed = 0; save(); $('reset').textContent = 'New factory'; }
+    if (Date.now() - ui.armed < 4000) { sessEnd(); S = newGame(); ui.paused = true; ui.armed = 0; save(); cloudPush(); $('reset').textContent = 'New factory'; }
     else { ui.armed = Date.now(); $('reset').textContent = 'Click again to wipe this factory'; setTimeout(() => { $('reset').textContent = 'New factory'; }, 4000); }
     $('reset').blur();
   });
