@@ -47,6 +47,9 @@ h2{margin:0 0 2px;font:22px/1.1 var(--display);letter-spacing:.04em;text-wrap:ba
 #todoList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
 #todoList li{display:flex;gap:10px;align-items:baseline;padding:4px 10px;border-left:6px solid var(--joint);background:var(--floor)}
 #todoList li.s2{border-color:var(--bad)} #todoList li.s1{border-color:var(--warn)} #todoList li.tip{border-color:var(--haz)} #todoList li.fine{border-color:var(--ok);color:var(--dim)}
+#todoList li.pick{border-color:var(--ink);outline:2px solid var(--ink);outline-offset:-2px}
+#todoList .bad{color:var(--bad)} #todoList .warn{color:var(--warn)} #todoList .ok{color:var(--ok)}
+.stat small{font:400 15px var(--body);color:var(--dim);text-transform:none;letter-spacing:0}
 #todoList .eta{flex:none;width:8.2em;font-variant-numeric:tabular-nums;color:var(--dim)}
 footer{display:flex;flex-wrap:wrap;gap:4px 22px;align-items:center;padding:6px 18px;font-size:15px;color:var(--dim);background:var(--floor)}
 footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joint);border-radius:3px;padding:0 6px}
@@ -80,6 +83,7 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
   <div class="stat">This session <b id="sSession">0.00 mi</b></div>
   <div class="stat">All time <b id="sTotal">0.0 mi</b></div>
   <div class="stat">Pace <b id="sPace">3.0 mph</b></div>
+  <div class="stat">Incline <b id="sIncline">0%</b></div>
   <div class="stat"><b id="sState" class="stop">STOPPED</b></div>
 </header>
 <main>
@@ -109,7 +113,7 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
     <div id="opts"></div>
   </div>
   <div>
-    <h2>Next fixes</h2>
+    <h2 id="sideTitle">Next fixes</h2>
     <ol id="todoList"></ol>
   </div>
 </section>
@@ -118,10 +122,12 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
   <span><kbd>&rarr;</kbd> walk with the belt <kbd>&larr;</kbd> walk against it</span>
   <span><kbd>1</kbd>&ndash;<kbd>4</kbd> choose <kbd>Esc</kbd> back</span>
   <span><kbd>-</kbd> <kbd>=</kbd> match your treadmill speed</span>
+  <span><kbd>[</kbd> <kbd>]</kbd> match its incline</span>
   <span><kbd>F</kbd> 4&times; desk-test speed</span>
   <span><kbd>V</kbd> map or walking view</span>
   <span><kbd>P</kbd> production charts</span>
   <span><kbd>T</kbd> tech tree</span>
+  <span><kbd>B</kbd> buildings, then <kbd>&uarr;</kbd> <kbd>&darr;</kbd></span>
   <span><kbd>Tab</kbd> jot an idea</span>
   <button id="view" type="button">Switch view</button>
   <button id="statsBtn" type="button">Production charts</button>
@@ -207,11 +213,16 @@ function newGame() {
   dep(2, 'ore', 80); dep(5, 'cuore', 80); dep(8, 'ore', 80); dep(10, 'cuore', 60);
   slots[0].m = mk('hq'); slots[2].m = mk('mine');
   return { v: 1, slots, belt: Array(12 * K).fill(null), beltT: 0, pos: 0, dir: 1, credits: 100,
-    walked: 0, walkAcc: 0, t: 0, order: orderAt(0), ext: 0, mph: 3, scrapped: 0, unl: { store: false, market: false } };
+    walked: 0, walkAcc: 0, t: 0, order: orderAt(0), ext: 0, mph: 3, incline: 0, payAcc: 0, scrapped: 0, unl: { store: false, market: false } };
 }
 
 let S = null;
-const ui = { sub: null, lastSel: -1, paused: true, fast: false, msg: '', msgT: 0, session: 0, armed: 0 };
+// Walking pays for the height you climb, so it depends on the treadmill's incline: $1 for every
+// 20 cm, which at a 2% incline is $1 per 10 m walked. On the flat, walking itself pays nothing
+// and money comes only from orders and markets.
+const CLIMB_PAY = 5, MAX_INCLINE = 15;
+const walkPay = () => S.mph * 0.44704 * 60 * (S.incline || 0) / 100 * CLIMB_PAY;     // $ per minute of walking
+const ui = { bld: null, sub: null, lastSel: -1, paused: true, fast: false, msg: '', msgT: 0, session: 0, armed: 0 };
 const loopLen = () => S.slots.length * SPACING;
 const sel = () => mod(Math.round(S.pos / SPACING), S.slots.length);
 const outOf = sl => sl.m.type === 'mine' ? sl.terrain : sl.m.recipe;
@@ -356,8 +367,9 @@ function tickMachine(sl, dt) {
 function advance(dt) {
   const d = S.mph * 0.44704 * dt;
   S.pos = mod(S.pos + S.dir * d, loopLen());
-  S.walked += d; ui.session += d; S.walkAcc += d; S.t += dt;
-  while (S.walkAcc >= 10) { S.walkAcc -= 10; S.credits++; }
+  S.walked += d; ui.session += d; S.t += dt;
+  S.payAcc = (S.payAcc || 0) + d * (S.incline || 0) / 100 * CLIMB_PAY;
+  while (S.payAcc >= 1) { S.payAcc -= 1; S.credits++; }
   for (const sl of S.slots) tickMachine(sl, dt);
   S.beltT += dt;
   const st = stats(); st.acc += dt;
@@ -415,7 +427,7 @@ function setRecipe(m, r) { m.recipe = r; m.inb = {}; m.outb = 0; m.prog = 0; m.c
 // the loop). Buildings keep their order; each gap gets K empty belt cells, and the walker is
 // carried along so they stay beside the same plot.
 function extend() {
-  const k = S.ext++, was = S.slots.length;
+  const k = S.ext++, fold = cv ? geom().k : 0;
   for (let j = 0; j < 4; j++) {
     const N = S.slots.length, open = []; S.slots.forEach((sl, p) => { if (!sl.m) open.push(p); });
     let best = N - 1, bestScore = -1;
@@ -432,7 +444,8 @@ function extend() {
     S.belt.splice((best + 1) * K, 0, ...Array(K).fill(null));
     if (S.pos >= (best + 0.5) * SPACING) S.pos += SPACING;
   }
-  flash(was <= 16 && S.slots.length > 16 ? 'Loop extended. The track folds into a tighter curve.' : 'Loop extended. Four new plots, opened as gaps between buildings.');
+  const now = cv ? geom().k : 0;
+  flash(now > fold ? 'Loop extended. The track folds into a tighter curve.' : now < fold ? 'Loop extended. The track opens out into one plain loop to make room.' : 'Loop extended. Four new plots, opened as gaps between buildings.');
 }
 function menu() {
   const si = sel(), sl = S.slots[si], m = sl.m;
@@ -513,11 +526,37 @@ function statusLine() {
   if (m.type === 'store') return `Holds ${m.stock} of ${storeCap(m)} ${pl(m.recipe)}. Takes one off the belt when nothing would use it before it came back round, and puts one back when a machine would otherwise run short.`;
   if (m.type === 'market') return `Sells ${pl(m.recipe)} for $${price(m.recipe)} each, but only ones nothing would use before they came back round. One sale every ${+(MARKET_TIME / LVL[m.level]).toFixed(1)} s at most. Sold ${m.sold || 0} so far.`;
   const what = m.type === 'mine' ? `${cap(ITEMS[sl.terrain].name)}, ${sl.amount} left in the ground. ` : `Makes ${pl(m.recipe)}. `;
-  const st = m.state === 'working' ? '<span class="ok">Running.</span>'
+  return what + stateHtml(m);
+}
+function stateHtml(m) {
+  return m.state === 'working' ? '<span class="ok">Running.</span>'
     : m.state === 'starved' ? `<span class="${m.bad >= 30 ? 'bad' : 'warn'}">Waiting for ${m.miss}.</span>`
     : m.state === 'depleted' ? '<span class="bad">Ran dry.</span>'
     : m.state === 'full' ? '<span class="warn">Output is full. The belt already carries the limit.</span>' : '';
-  return what + st;
+}
+
+/* ---------- buildings list: B opens it, Up and Down step through, the map marks the one chosen ---------- */
+const BLD_ROWS = 4;
+const bldList = () => S.slots.map((sl, si) => sl.m ? si : -1).filter(si => si >= 0);
+function bldToggle() {
+  if (ui.bld != null) { ui.bld = null; return; }
+  const list = bldList(), here = sel(), N = S.slots.length;
+  ui.bld = list.reduce((a, si) => mod((si - here) * S.dir, N) < mod((a - here) * S.dir, N) ? si : a, list[0]);   // the next one you will reach
+  if (S.view !== 'top') { S.view = 'top'; save(); }
+}
+function bldStep(d) {
+  const list = bldList(), i = list.indexOf(ui.bld);
+  ui.bld = list[mod((i < 0 ? 0 : i) + d, list.length)];
+}
+function bldLine(si) {
+  const sl = S.slots[si], m = sl.m, name = cap(TYPE[m.type]);
+  if (m.type === 'hq') return `<b>${name}.</b> Order ${S.order.idx + 1}: ${S.order.have} of ${S.order.need} ${pl(S.order.item)}. Belt limit ${quotaNow()} of each item.`;
+  const head = `<b>${name}, level ${m.level}.</b> `;
+  if (m.type === 'store') return head + `Stores ${pl(m.recipe)}: ${m.stock} of ${storeCap(m)}.`;
+  if (m.type === 'market') return head + `Sells ${pl(m.recipe)} at $${price(m.recipe)}, one every ${+(MARKET_TIME / LVL[m.level]).toFixed(1)} s at most. Sold ${m.sold || 0}.`;
+  if (m.type === 'mine') return head + `${cap(ITEMS[sl.terrain].name)}, ${sl.amount} left. ` + stateHtml(m);
+  const r = RECIPES[m.recipe];
+  return head + `Makes ${pl(m.recipe)}, ${+(r.time / LVL[m.level]).toFixed(1)} s each. ` + stateHtml(m);
 }
 
 /* ---------- saving ---------- */
@@ -527,7 +566,7 @@ function load() { try { const d = JSON.parse(localStorage.getItem(SAVE_KEY)); re
 /* ---------- drawing ---------- */
 let cv, ctx, css = {};
 // The loop is drawn as a Moore curve, the closed cousin of the Hilbert curve. It folds one
-// level deeper (4x4 grid to 8x8) once the loop outgrows 16 plots.
+// level deeper (4x4 grid to 8x8) once the buildings no longer fit on the open one; see geom().
 const mooreCache = {};
 function moore(k) {
   if (mooreCache[k]) return mooreCache[k];
@@ -549,9 +588,8 @@ function moore(k) {
   return mooreCache[k] = pts.slice(s0).concat(pts.slice(0, s0));
 }
 let gCache = null;
-function geom() {
-  const w = cv.clientWidth, h = cv.clientHeight, k = S.slots.length > 16 ? 2 : 1, key = `${w}x${h}x${k}`;
-  if (gCache && gCache.key === key) return gCache;
+// The loop for one fold depth: straight runs joined by quarter-circle corners.
+function track(k, w, h) {
   const grid = moore(k), n = grid.length, G = (2 << k) - 1;
   const rough = Math.min((h - 56) / (G + 1.6), w / (G + 1.6)), mar = Math.min(66, rough * 0.8);
   const left = mar + 18, top = 54 + mar, sx = (w - 2 * mar - 36) / G, sy = (h - top - mar - 4) / G, cell = Math.min(sx, sy);
@@ -569,7 +607,62 @@ function geom() {
     line(v[0] + bx * r, v[1] + by * r, v[0] + bx * lb / 2, v[1] + by * lb / 2);
   }
   let P = 0; for (const e of els) { e.d0 = P; P += e.len; }
-  return gCache = { key, w, h, els, P, cell, LANE, bw: Math.min(20, cell * 0.24) };
+  return { k, w, h, els, P, cell, LANE, bw: Math.min(20, cell * 0.24), u0: 0 };
+}
+// Where plot si's building sits: beside the belt, pushed out far enough that the square's
+// nearest edge or corner is 8 px clear of the belt whichever way the belt is heading.
+function plotAt(g, si, N, bs) {
+  const p = at(g, si / N), off = g.bw / 2 + 8 + bs / 2 * (Math.abs(p.nx) + Math.abs(p.ny));
+  p.bx = p.x + p.nx * off; p.by = p.y + p.ny * off;
+  return p;
+}
+// The largest building size (BS_MIN to BS_MAX px) at which no building touches another
+// building, any stretch of belt, the walking lane or the edge of the map. Plots stay evenly
+// spaced, but the whole ring of them may be slid along the loop (g.u0, a fraction of a lap)
+// to get plots out of tight corners. Returns 0 if even the smallest size collides.
+const BS_MIN = 16, BS_MAX = 46, BS_OK = 30, BS_GAP = 6, SLIDES = 12;
+function fitPlots(g, N) {
+  const { bw, LANE, w, h } = g, n = Math.ceil(g.P / 5), belt = [], lane = [];
+  g.u0 = 0;
+  for (let i = 0; i < n; i++) { const p = at(g, i / n); belt.push(p.x, p.y); lane.push(p.x - p.nx * LANE, p.y - p.ny * LANE); }
+  const clear = (c, hb, pts, d) => {
+    for (let i = 0; i < c.length; i += 2) for (let j = 0; j < pts.length; j += 2) {
+      const dx = Math.max(0, Math.abs(pts[j] - c[i]) - hb), dy = Math.max(0, Math.abs(pts[j + 1] - c[i + 1]) - hb);
+      if (dx * dx + dy * dy < d * d) return false;
+    }
+    return true;
+  };
+  const ok = bs => {
+    const hb = bs / 2, c = [];
+    for (let si = 0; si < N; si++) {
+      const p = plotAt(g, si, N, bs);
+      if (p.bx - hb < 4 || p.bx + hb > w - 4 || p.by - hb < 54 || p.by + hb > h - 4) return false;
+      for (let i = 0; i < c.length; i += 2) if (Math.abs(c[i] - p.bx) < bs + BS_GAP && Math.abs(c[i + 1] - p.by) < bs + BS_GAP) return false;
+      c.push(p.bx, p.by);
+    }
+    return clear(c, hb, belt, bw / 2 + 3) && clear(c, hb, lane, LANE * 0.435 + 2);
+  };
+  let best = 0, bestU = 0;
+  for (let j = 0; j < SLIDES && best < BS_MAX; j++) {
+    g.u0 = j / SLIDES / N;
+    if (!ok(Math.max(BS_MIN, best + 2))) continue;      // not worth a slide for under 2 px
+    let lo = Math.max(BS_MIN, best + 2), hi = BS_MAX;
+    if (ok(hi)) lo = hi; else while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (ok(mid)) lo = mid; else hi = mid; }
+    best = lo; bestU = g.u0;
+  }
+  g.u0 = bestU; g.fits = best > 0; g.bs = best || BS_MIN;
+  return g;
+}
+// The map keeps the open 4x4 curve for as long as buildings fit on it at a readable size
+// (BS_OK). Only when they are crowded does it change shape, to whichever leaves the most room:
+// the tighter 8x8 fold, or (on a short, wide window) one plain loop round the edge.
+function geom() {
+  const w = cv.clientWidth, h = cv.clientHeight, N = S.slots.length, key = `${w}x${h}x${N}`;
+  if (gCache && gCache.key === key) return gCache;
+  let g = fitPlots(track(1, w, h), N);
+  if (g.bs < BS_OK) for (const k of [2, 0]) { const g2 = fitPlots(track(k, w, h), N); if (g2.bs > g.bs || (g2.fits && !g.fits)) g = g2; }
+  g.key = key;
+  return gCache = g;
 }
 function onEl(e, t) {
   if (!e.arc) return { x: e.x + e.tx * e.len * t, y: e.y + e.ty * e.len * t, nx: e.ty, ny: -e.tx };
@@ -577,7 +670,7 @@ function onEl(e, t) {
   return { x: e.cx + e.r * Math.cos(a), y: e.cy + e.r * Math.sin(a), nx: ty, ny: -tx };
 }
 function at(g, u) {
-  const d = mod(u, 1) * g.P;
+  const d = mod(u + (g.u0 || 0), 1) * g.P;
   let lo = 0, hi = g.els.length - 1;
   while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (g.els[mid].d0 <= d) lo = mid; else hi = mid - 1; }
   const e = g.els[lo];
@@ -615,6 +708,13 @@ function draw() {
   ctx.fillStyle = css.floor; ctx.fillRect(0, 0, g.w, g.h);
   ctx.lineJoin = 'round'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const N = S.slots.length, C = S.belt.length, LANE = g.LANE, bw = g.bw, here = sel();
+  // deposits glow under everything, so a glow never covers the belt or a neighbour
+  const bs = g.bs, plots = S.slots.map((sl, si) => plotAt(g, si, N, bs));
+  S.slots.forEach((sl, si) => {
+    if (!sl.terrain) return;
+    ctx.globalAlpha = sl.amount > 0 ? 0.38 : 0.12; ctx.fillStyle = ITEMS[sl.terrain].c;
+    ctx.beginPath(); ctx.arc(plots[si].bx, plots[si].by, bs * 0.78, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+  });
   // pedestrian lane, painted green with yellow edges
   trace(g, -LANE); ctx.strokeStyle = css.haz; ctx.lineWidth = LANE * 0.87; ctx.stroke();
   trace(g, -LANE); ctx.strokeStyle = css.lane; ctx.lineWidth = LANE * 0.67; ctx.stroke();
@@ -628,13 +728,8 @@ function draw() {
   }
   for (let i = 0; i < C; i++) if (S.belt[i]) { const p = at(g, (i + phase) / C); drawItem(S.belt[i], p.x, p.y, bw * 0.28); }
   // plots
-  const bs = Math.max(20, Math.min(46, g.P / N * 0.7, g.cell * 0.42)), off = bw / 2 + 8 + bs / 2;
   S.slots.forEach((sl, si) => {
-    const p = at(g, si / N), x = p.x + p.nx * off, y = p.y + p.ny * off, m = sl.m;
-    if (sl.terrain) {
-      ctx.globalAlpha = sl.amount > 0 ? 0.38 : 0.12; ctx.fillStyle = ITEMS[sl.terrain].c;
-      ctx.beginPath(); ctx.arc(x, y, bs * 0.78, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
-    }
+    const p = plots[si], x = p.bx, y = p.by, m = sl.m;
     ctx.strokeStyle = css.joint; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(p.x + p.nx * bw / 2, p.y + p.ny * bw / 2); ctx.lineTo(p.x + p.nx * (bw / 2 + 8), p.y + p.ny * (bw / 2 + 8)); ctx.stroke();
     if (!m) {
@@ -661,6 +756,12 @@ function draw() {
       ctx.stroke();
     }
   });
+  // the building picked in the buildings list: a white frame that breathes
+  if (ui.bld != null && S.slots[ui.bld] && S.slots[ui.bld].m) {
+    const p = plots[ui.bld], b = bs / 2 + 9 + 3 * Math.sin(Date.now() / 220);
+    ctx.strokeStyle = '#14171a'; ctx.lineWidth = 8; ctx.strokeRect(p.bx - b, p.by - b, 2 * b, 2 * b);
+    ctx.strokeStyle = css.ink; ctx.lineWidth = 4; ctx.strokeRect(p.bx - b, p.by - b, 2 * b, 2 * b);
+  }
   // walker
   const wp = at(g, S.pos / loopLen()), wx = wp.x - wp.nx * LANE, wy = wp.y - wp.ny * LANE, wr = Math.max(6, Math.min(10, LANE * 0.42));
   const tx = -wp.ny * S.dir, ty = wp.nx * S.dir;
@@ -981,6 +1082,8 @@ function render() {
   put('statsBtn', S.view === 'stats' ? 'Hide production charts' : 'Production charts');
   put('techBtn', S.view === 'tech' ? 'Hide tech tree' : 'Tech tree');
   put('sPace', S.mph.toFixed(1) + ' mph' + (ui.fast ? ' &times;4' : ''));
+  const pay = walkPay();
+  put('sIncline', (S.incline || 0).toFixed(1) + '% <small>' + (pay ? `$${pay < 10 ? pay.toFixed(1) : Math.round(pay)} a min` : 'walking pays $0') + '</small>');
   put('sState', ui.paused ? 'STOPPED' : S.dir > 0 ? 'WALKING &rarr;' : '&larr; WALKING');
   $('sState').className = ui.paused ? 'stop' : 'walk';
   const mn = menu();
@@ -993,6 +1096,19 @@ function render() {
     const note = o.lock ? `<small>${o.lock}</small>` : o.cost ? `<small class="${cant ? 'cant' : ''}">$${o.cost}${cant ? ', not enough yet' : ''}</small>` : '';
     return `<button class="opt" type="button" id="opt${i}" data-i="${i}" ${o.lock ? 'disabled' : ''}><span class="key">${i + 1}</span><span>${o.label}${note}</span></button>`;
   }).join(''));
+  if (ui.bld != null) {
+    const all = bldList(), L = loopLen();
+    if (!all.includes(ui.bld)) ui.bld = all.find(si => si > ui.bld) ?? all[0];
+    const at = all.indexOf(ui.bld), pg = Math.floor(at / BLD_ROWS);
+    put('sideTitle', `Buildings <small style="font:400 16px var(--body);color:var(--dim)">${at + 1} of ${all.length}. Up and Down step through, B closes</small>`);
+    put('todoList', all.slice(pg * BLD_ROWS, pg * BLD_ROWS + BLD_ROWS).map(si => {
+      const fwd = mod((si * SPACING - S.pos) * S.dir, L), back = L - fwd;
+      return `<li class="${si === ui.bld ? 'pick' : ''}"><span class="eta">${Math.min(fwd, back) < SPACING / 2 ? 'here' : fwd <= back ? eta(fwd) + ' ahead' : eta(back) + ' behind'}</span><span>${bldLine(si)}</span></li>`;
+    }).join(''));
+    put('toast', Date.now() - ui.msgT < 6000 ? ui.msg : '');
+    return;
+  }
+  put('sideTitle', 'Next fixes');
   const tip = advise(), list = todos().slice(0, tip ? 3 : 4);
   let html = tip ? `<li class="tip"><span>${tip}</span></li>` : '';
   html += list.map(t => `<li class="s${t.sev}"><span class="eta">${t.fwd <= t.back ? eta(t.fwd) + ' ahead' : eta(t.back) + ' behind'}</span><span>${t.text}</span></li>`).join('');
@@ -1104,7 +1220,7 @@ function sessSave() {
 }
 function sessRow(now) {
   return { start: sess.start, end: now, startedAt: new Date(sess.start).toISOString(),
-    walkMin: +((S.t - sess.t0) / 60).toFixed(1), miles: +((S.walked - sess.w0) / 1609.344).toFixed(3), mph: S.mph,
+    walkMin: +((S.t - sess.t0) / 60).toFixed(1), miles: +((S.walked - sess.w0) / 1609.344).toFixed(3), mph: S.mph, incline: S.incline || 0,
     ordersFilled: S.order.idx - sess.o0, ...factorySummary() };
 }
 function sessEnd() { sessSave(); sess = null; ui.session = 0; try { localStorage.removeItem(SESS_KEY); } catch (e) {} }
@@ -1139,8 +1255,8 @@ function moveLoad() {
 // V swaps the overhead map and the walking view. P opens the production charts and T the tech
 // tree; the same key again (or V) goes back to whichever of the two views you were on.
 const isPage = () => S.view === 'stats' || S.view === 'tech';
-function toggleView() { S.view = isPage() ? S.back || 'top' : S.view === 'fp' ? 'top' : 'fp'; save(); }
-function togglePage(pg) { if (S.view === pg) S.view = S.back || 'top'; else { if (!isPage()) S.back = S.view === 'fp' ? 'fp' : 'top'; S.view = pg; } save(); }
+function toggleView() { ui.bld = null; S.view = isPage() ? S.back || 'top' : S.view === 'fp' ? 'top' : 'fp'; save(); }
+function togglePage(pg) { ui.bld = null; if (S.view === pg) S.view = S.back || 'top'; else { if (!isPage()) S.back = S.view === 'fp' ? 'fp' : 'top'; S.view = pg; } save(); }
 function boot(saved) {
   S = saved && saved.v === 1 && Array.isArray(saved.slots) ? saved : load() || newGame();
   cv = $('cv'); ctx = cv.getContext('2d');
@@ -1158,9 +1274,20 @@ function boot(saved) {
     else if (k === 'ArrowRight' || k === 'd') S.dir = 1;
     else if (k === 'ArrowLeft' || k === 'a') S.dir = -1;
     else if (k >= '1' && k <= '4') choose(+k - 1);
+    else if (k === 'b') bldToggle();
+    else if (ui.bld != null && (k === 'ArrowDown' || k === 's')) bldStep(1);
+    else if (ui.bld != null && (k === 'ArrowUp' || k === 'w')) bldStep(-1);
+    else if (k === 'Escape' && ui.bld != null) ui.bld = null;
     else if (k === 'Escape' || k === 'Backspace' || k === '0') ui.sub = null;
     else if (k === '=' || k === '+') S.mph = Math.min(6, Math.round(S.mph * 10 + 1) / 10);
     else if (k === '-' || k === '_') S.mph = Math.max(0.5, Math.round(S.mph * 10 - 1) / 10);
+    else if (k === ']' || k === '}' || k === '[' || k === '{') {
+      const up = k === ']' || k === '}';
+      S.incline = Math.max(0, Math.min(MAX_INCLINE, Math.round((S.incline || 0) * 2 + (up ? 1 : -1)) / 2));
+      const pay = walkPay();
+      ui.msg = `Incline ${S.incline.toFixed(1)}%. ` + (pay ? `Walking pays $${pay.toFixed(1)} a minute at this pace.` : 'Walking pays nothing on the flat; money comes from orders and markets.');
+      ui.msgT = Date.now(); save();
+    }
     else if (k === 'f') ui.fast = !ui.fast;
     else if (k === 't') togglePage('tech');
     else if (k === 'v') toggleView();
