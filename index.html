@@ -962,8 +962,8 @@ function drawStats() {
   const gx = pad + leftW + 26, gw = w - gx - pad;
   text('PUT ON AND TAKEN OFF, PER MINUTE', gx, 24, head, css.ink);
   let lx = gx; const ly = 48;
-  for (const [c, label] of [[MADE, 'put on the belt'], [USED, 'taken off the belt']]) {
-    ctx.fillStyle = c; ctx.fillRect(lx, ly - 2, 18, 4); text(label, lx + 24, ly + 1, body, css.dim);
+  for (const [c, label] of [[MADE, 'put on the belt (up)'], [USED, 'taken off the belt (down)']]) {
+    ctx.fillStyle = c; ctx.fillRect(lx, ly - 5, 12, 10); text(label, lx + 24, ly + 1, body, css.dim);
     lx += 24 + ctx.measureText(label).width + 22;
   }
   text(`last ${KEEP * BUCKET / 60} minutes of walking, 30 seconds a step`, lx, ly + 1, small, css.dim);
@@ -977,27 +977,29 @@ function drawStats() {
     ctx.fillStyle = css.floor2; ctx.fillRect(x, y, cw, ch);
     const px = x + 34, py = y + 36, pw = cw - 34 - 14, ph = ch - 36 - 24;
     if (ph < 20) return;
-    for (const f of [0, 0.5, 1]) {
-      ctx.fillStyle = css.joint; ctx.fillRect(px, py + ph * (1 - f), pw, 1);
-      text(String(yMax * f), px - 6, py + ph * (1 - f) + 1, small, css.dim, 'right');
+    // bars either side of a zero line: put on the belt goes up, taken off goes down
+    const mid = py + ph / 2, half = ph / 2, sw = pw / KEEP, bwid = Math.max(1, sw - Math.min(2, sw * 0.25));
+    for (const f of [1, -1]) {
+      ctx.fillStyle = css.joint; ctx.fillRect(px, mid - half * f, pw, 1);
+      text(String(yMax), px - 6, mid - half * f + 1, small, css.dim, 'right');
     }
+    text('0', px - 6, mid + 1, small, css.dim, 'right');
     text(`${KEEP * BUCKET / 60} min ago`, px, y + ch - 10, small, css.dim); text('now', px + pw, y + ch - 10, small, css.dim, 'right');
-    const xi = k => px + pw * (KEEP - n + k) / (KEEP - 1);
+    const xi = k => px + sw * (KEEP - n + k);
     let show = n - 1, hover = false;
     if (ui.mx != null && ui.mx >= px - 4 && ui.mx <= px + pw + 4 && ui.my >= y && ui.my <= y + ch && n) {
-      const k = Math.round((ui.mx - px) / pw * (KEEP - 1)) - (KEEP - n);
-      if (k >= 0 && k < n) { show = k; hover = true; ctx.fillStyle = css.dim; ctx.fillRect(xi(k), py, 1, ph); }
+      const k = Math.floor((ui.mx - px) / sw) - (KEEP - n);
+      if (k >= 0 && k < n) { show = k; hover = true; ctx.fillStyle = css.joint; ctx.fillRect(xi(k), py, sw, ph); }
     }
-    for (const [kind, c] of [['used', USED], ['made', MADE]]) {
-      if (n < 2) break;
-      ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.beginPath();
-      hist.forEach((b, k) => ctx[k ? 'lineTo' : 'moveTo'](xi(k), py + ph * (1 - perMin(b[kind][id]) / yMax)));
-      ctx.stroke();
-      const yv = py + ph * (1 - perMin(hist[show][kind][id]) / yMax);
-      ctx.fillStyle = c; ctx.strokeStyle = css.floor2; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(xi(show), yv, 4, 0, 7); ctx.fill(); ctx.stroke();
-    }
+    hist.forEach((b, k) => {
+      const up = half * Math.min(1, perMin(b.made[id]) / yMax), dn = half * Math.min(1, perMin(b.used[id]) / yMax), bx2 = xi(k) + (sw - bwid) / 2;
+      ctx.globalAlpha = hover && k !== show ? 0.55 : 1;
+      if (up) { ctx.fillStyle = MADE; ctx.fillRect(bx2, mid - up, bwid, up); }
+      if (dn) { ctx.fillStyle = USED; ctx.fillRect(bx2, mid, bwid, dn); }
+    });
+    ctx.globalAlpha = 1; ctx.fillStyle = css.dim; ctx.fillRect(px, mid - 0.5, pw, 1);
     drawItem(id, x + 14, y + 17, 5.5); text(ITEMS[id].name, x + 28, y + 18, strong, css.ink);
-    if (n < 2) { text('Walk for a minute to fill this in.', px + pw / 2, py + ph / 2, small, css.dim, 'center'); return; }
+    if (n < 1) { text('Walk for a minute to fill this in.', px + pw / 2, py + ph / 2, small, css.dim, 'center'); return; }
     let rx = x + cw - 10;
     for (const [kind, c] of [['used', USED], ['made', MADE]]) {
       const t = String(perMin(hist[show][kind][id]));
