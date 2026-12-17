@@ -539,7 +539,8 @@ function stateHtml(m) {
 }
 
 /* ---------- buildings list: B opens it; buildings are grouped by type and product, Up and Down
-   step through them one at a time in that order, and the map marks the one chosen ---------- */
+   step through them one at a time in that order, and the map marks the one chosen. The list
+   stays open over any view (charts, tech tree, walking view); only the map shows the mark. ---------- */
 const BLD_ROWS = 6, BLD_ORDER = ['hq', 'mine', 'smelter', 'assembler', 'mill', 'store', 'market'];
 const BLD_VERB = { mine: 'digging', smelter: 'making', assembler: 'making', mill: 'making', store: 'storing', market: 'selling' };
 // One group per type and product, in a fixed order; each holds its plots in loop order.
@@ -556,7 +557,6 @@ const bldList = () => bldGroups().flatMap(g => g.plots);
 function bldToggle() {
   if (ui.bld != null) { ui.bld = null; return; }
   ui.bld = bldList()[0];
-  if (S.view !== 'top') { S.view = 'top'; save(); }
 }
 function bldStep(d) {
   const list = bldList(), i = list.indexOf(ui.bld);
@@ -1280,8 +1280,8 @@ function moveLoad() {
 // V swaps the overhead map and the walking view. P opens the production charts and T the tech
 // tree; the same key again (or V) goes back to whichever of the two views you were on.
 const isPage = () => S.view === 'stats' || S.view === 'tech';
-function toggleView() { ui.bld = null; S.view = isPage() ? S.back || 'top' : S.view === 'fp' ? 'top' : 'fp'; save(); }
-function togglePage(pg) { ui.bld = null; if (S.view === pg) S.view = S.back || 'top'; else { if (!isPage()) S.back = S.view === 'fp' ? 'fp' : 'top'; S.view = pg; } save(); }
+function toggleView() { S.view = isPage() ? S.back || 'top' : S.view === 'fp' ? 'top' : 'fp'; save(); }
+function togglePage(pg) { if (S.view === pg) S.view = S.back || 'top'; else { if (!isPage()) S.back = S.view === 'fp' ? 'fp' : 'top'; S.view = pg; } save(); }
 function boot(saved) {
   S = saved && saved.v === 1 && Array.isArray(saved.slots) ? saved : load() || newGame();
   cv = $('cv'); ctx = cv.getContext('2d');
