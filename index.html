@@ -538,7 +538,7 @@ function stateHtml(m) {
 
 /* ---------- buildings list: B opens it; buildings are grouped by type and product, Up and Down
    step through them one at a time in that order, and the map marks the one chosen ---------- */
-const BLD_ROWS = 4, BLD_ORDER = ['hq', 'mine', 'smelter', 'assembler', 'mill', 'store', 'market'];
+const BLD_ROWS = 6, BLD_ORDER = ['hq', 'mine', 'smelter', 'assembler', 'mill', 'store', 'market'];
 const BLD_VERB = { mine: 'digging', smelter: 'making', assembler: 'making', mill: 'making', store: 'storing', market: 'selling' };
 // One group per type and product, in a fixed order; each holds its plots in loop order.
 function bldGroups() {
@@ -560,26 +560,20 @@ function bldStep(d) {
   const list = bldList(), i = list.indexOf(ui.bld);
   ui.bld = list[mod((i < 0 ? 0 : i) + d, list.length)];
 }
-function bldState(sl) {
-  const m = sl.m;
+function bldState(m) {
   if (m.type === 'store') return `holds ${m.stock} of ${storeCap(m)}`;
   if (m.type === 'market') return `sold ${m.sold || 0}`;
-  const st = m.state === 'working' ? '<span class="ok">running</span>'
+  return m.state === 'working' ? '<span class="ok">running</span>'
     : m.state === 'starved' ? `<span class="${m.bad >= 30 ? 'bad' : 'warn'}">waiting for ${m.miss}</span>`
     : m.state === 'depleted' ? '<span class="bad">ran dry</span>'
     : m.state === 'full' ? '<span class="warn">output full</span>' : 'idle';
-  return m.type === 'mine' ? `${sl.amount} left, ${st}` : st;
 }
+// One row per group: what it is, then just the status of each building in it.
 function bldRow(g) {
-  if (g.type === 'hq') return `<b>Depot.</b> Order ${S.order.idx + 1}: ${S.order.have} of ${S.order.need} ${pl(S.order.item)}. Belt limit ${quotaNow()} of each item.`;
-  const n = g.plots.length, L = loopLen();
-  const head = `<b>${n} ${TYPE[g.type]}${n === 1 ? '' : 's'} ${BLD_VERB[g.type]} ${pl(g.item)}.</b> `;
-  return head + g.plots.map(si => {
-    const sl = S.slots[si], t = `Plot ${si + 1}, level ${sl.m.level}, ${bldState(sl)}`;
-    if (si !== ui.bld) return t;
-    const fwd = mod((si * SPACING - S.pos) * S.dir, L), back = L - fwd;
-    return `<mark>${t}, ${Math.min(fwd, back) < SPACING / 2 ? 'here' : fwd <= back ? eta(fwd) + ' ahead' : eta(back) + ' behind'}</mark>`;
-  }).join(' &middot; ');
+  if (g.type === 'hq') return `<b>Depot.</b> ${g.plots[0] === ui.bld ? '<mark>' : ''}Order ${S.order.idx + 1}: ${S.order.have} of ${S.order.need} ${pl(S.order.item)}${g.plots[0] === ui.bld ? '</mark>' : ''}`;
+  const n = g.plots.length;
+  return `<b>${n} ${TYPE[g.type]}${n === 1 ? '' : 's'} ${BLD_VERB[g.type]} ${pl(g.item)}.</b> `
+    + g.plots.map(si => si === ui.bld ? `<mark>${bldState(S.slots[si].m)}</mark>` : bldState(S.slots[si].m)).join(' &middot; ');
 }
 
 /* ---------- saving ---------- */
