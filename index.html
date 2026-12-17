@@ -63,7 +63,7 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
 [hidden]{display:none!important}
 #move textarea{width:100%;height:74px;font:13px/1.3 ui-monospace,monospace;color:var(--ink);background:var(--floor);border:2px solid var(--joint);border-radius:3px;padding:6px;resize:none}
 #move textarea:focus,#move input:focus{outline:none;border-color:var(--haz)}
-#move input{width:100%;font:17px/1.3 ui-monospace,monospace;letter-spacing:.04em;color:var(--ink);background:var(--floor);border:2px solid var(--joint);border-radius:3px;padding:6px}
+#move input{width:100%;font:15px/1.3 ui-monospace,monospace;color:var(--ink);background:var(--floor);border:2px solid var(--joint);border-radius:3px;padding:6px}
 #move{overflow-y:auto}
 #cloud{display:flex;flex-direction:column;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--joint)}
 #move h2{margin:0}
@@ -101,11 +101,11 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
   <div id="move" hidden>
     <div id="cloud" hidden>
       <h2>Save code</h2>
-      <p>This factory is saved on the server under this code. Keep the code somewhere safe. Anyone who has it can load and change this factory, and without it the save cannot be found again.</p>
-      <input id="cloudCode" type="text" readonly aria-label="Your save code">
-      <button id="cloudCopy" type="button">Copy the code</button>
-      <p>To carry on with a factory from another browser or device, type its code here. That replaces the factory in this browser.</p>
-      <input id="cloudIn" type="text" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" aria-label="A save code from another browser">
+      <p>This factory is saved on the server, and this link opens it. Bookmark the link, or open it in another browser or device to carry on there. Keep it to yourself: anyone who has it can load and change this factory, and without it the save cannot be found again.</p>
+      <input id="cloudCode" type="text" readonly aria-label="The link to this factory">
+      <button id="cloudCopy" type="button">Copy the link</button>
+      <p>To switch this browser to another factory, paste its link or code here. That replaces the factory in this browser.</p>
+      <input id="cloudIn" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder="https://treador.io/#XXXXX-XXXXX-XXXXX-XXXXX" aria-label="A link or save code from another browser">
       <button id="cloudUse" type="button">Load that factory</button>
       <p id="cloudMsg" role="status"></p>
       <button id="cloudKeep" type="button" hidden>Keep the factory in this browser instead</button>
@@ -1325,8 +1325,16 @@ function codeClean(text) {
   if (t.length !== 20 || [...t].some(c => !CODE_ABC.includes(c))) return null;
   return t.match(/.{5}/g).join('-');
 }
+// The code inside a pasted link, or a code typed with or without its dashes.
+function codeFind(text) {
+  const m = /[A-HJ-NP-Z2-9]{5}(-?[A-HJ-NP-Z2-9]{5}){3}(?![A-Z0-9])/i.exec(String(text || '').replace(/^.*#/, ''));
+  return m ? codeClean(m[0]) : codeClean(text);
+}
+const cloudUrl = () => location.origin + location.pathname + '#' + cloud.code;
+// Keep the address bar on the factory's own link, so the page can be bookmarked or shared as it is.
+function cloudLink() { try { history.replaceState(null, '', '#' + cloud.code); } catch (e) {} if (!$('cloud').hidden) $('cloudCode').value = cloudUrl(); }
 function cloudSay(text) { cloud.note = text; if (typeof document !== 'undefined') { $('cloudMsg').textContent = text; $('cloudKeep').hidden = cloud.stale == null; } }
-function cloudShow() { $('cloud').hidden = false; $('cloudCode').value = cloud.code || ''; cloudSay(cloud.note); }
+function cloudShow() { $('cloud').hidden = false; $('cloudCode').value = cloud.code ? cloudUrl() : ''; cloudSay(cloud.note); }
 function cloudRemember() { try { localStorage.setItem(CODE_KEY, cloud.code); localStorage.setItem(SYNC_KEY, JSON.stringify({ code: cloud.code, at: cloud.at })); } catch (e) {} }
 function cloudCall(method, code, body) {
   return fetch('/api/save', { method, cache: 'no-store', headers: { authorization: 'Bearer ' + code, 'content-type': 'application/json' }, body: body && JSON.stringify(body) })
@@ -1369,40 +1377,57 @@ function cloudApply(doc) {
   cloud.hold = false; cloud.at = doc.at; cloud.stale = null; cloud.sent = JSON.stringify(cloudDoc()); cloudRemember();
 }
 const goodSave = doc => doc && doc.data && doc.data.S && doc.data.S.v === 1 && Array.isArray(doc.data.S.slots) && Array.isArray(doc.data.S.belt);
-async function cloudUse() {
-  const code = codeClean($('cloudIn').value);
-  if (!code) { cloudSay('That is not a save code. A code is 20 letters and digits, like the one above.'); return; }
-  if (code === cloud.code) { cloudSay('That is the code this browser already uses.'); return; }
+async function cloudUse(text) {
+  const code = codeFind(typeof text === 'string' ? text : $('cloudIn').value);
+  if (!code) { cloudSay('That is not a factory link or save code. A code is 20 letters and digits, like the one at the end of the link above.'); return; }
+  if (code === cloud.code) { cloudSay('That is the factory this browser already has.'); return; }
   let r = null; try { r = await cloudCall('GET', code); } catch (e) {}
   if (!r) { cloudSay('The server could not be reached. Try again.'); return; }
   if (r.status === 404) { cloudSay('Nothing is saved under that code. Check it and try again.'); return; }
   if (r.status !== 200 || !goodSave(r.body)) { cloudSay('That save could not be loaded (' + (r.body.error || r.status) + ').'); return; }
-  cloud.code = code; cloud.ready = true; cloudApply(r.body);
-  $('cloudIn').value = ''; $('cloudCode').value = code;
-  cloudSay('Loaded. This browser now has that factory and saves to that code.');
+  const was = cloud.at != null ? cloud.code : null;
+  cloud.code = code; cloud.ready = true; cloudApply(r.body); cloudLink();
+  $('cloudIn').value = '';
+  cloudSay('Loaded. This browser now has that factory.' + (was ? ' The one it had before is still saved under ' + was + '.' : ''));
 }
 async function cloudInit() {
   if (!ONLINE) return;
   $('moveBtn').textContent = 'Save code'; $('moveBox').open = false;
-  $('cloudUse').addEventListener('click', cloudUse);
+  $('cloudUse').addEventListener('click', () => cloudUse());
   $('cloudIn').addEventListener('keydown', e => { if (e.key === 'Enter') cloudUse(); });
   $('cloudCopy').addEventListener('click', () => {
-    const done = ok => cloudSay(ok ? 'Code copied.' : 'Could not copy. Click in the box above, press Ctrl+A then Ctrl+C.');
-    try { navigator.clipboard.writeText(cloud.code).then(() => done(true), () => done(false)); } catch (e) { done(false); }
+    const done = ok => cloudSay(ok ? 'Link copied.' : 'Could not copy. Click in the box above, press Ctrl+A then Ctrl+C.');
+    try { navigator.clipboard.writeText(cloudUrl()).then(() => done(true), () => done(false)); } catch (e) { done(false); }
   });
   $('cloudKeep').addEventListener('click', () => { cloud.at = cloud.stale; cloud.stale = null; cloud.sent = ''; cloudSay('Saving the factory in this browser over the other one.'); cloudPush(); });
   let sync = null;
   try { cloud.code = codeClean(localStorage.getItem(CODE_KEY)); sync = JSON.parse(localStorage.getItem(SYNC_KEY)); } catch (e) {}
   if (!cloud.code) { cloud.code = codeNew(); try { localStorage.setItem(CODE_KEY, cloud.code); } catch (e) {} }
   if (sync && sync.code === cloud.code && typeof sync.at === 'number') cloud.at = sync.at;
+  // A link to a factory (treador.io/#CODE) wins over the code this browser remembers, as long as
+  // something is saved under it, or this browser has nothing of its own saved to lose.
+  const linked = codeFind(location.hash), mine = cloud.code, was = cloud.at != null ? mine : null;
+  let said = '';
+  if (linked && linked !== mine) { cloud.code = linked; cloud.at = null; }
   let r = null; try { r = await cloudCall('GET', cloud.code); } catch (e) {}
+  if (cloud.code !== mine && was && !(r && r.status === 200 && goodSave(r.body))) {
+    said = r && r.status === 404 ? 'Nothing is saved under the link that was opened, so this browser kept its own factory.' : 'The factory in the link could not be loaded, so this browser kept its own.';
+    cloud.code = mine; cloud.at = sync.at;
+    r = null; try { r = await cloudCall('GET', cloud.code); } catch (e) {}
+  }
   if (!r || (r.status !== 200 && r.status !== 404)) {
     cloudSay('The server could not be reached. The factory is kept in this browser and will be sent when it can be.');
   } else {
-    // A save this browser has not seen was written elsewhere with the same code: take it.
-    if (r.status === 200 && goodSave(r.body) && r.body.at !== cloud.at) { cloudApply(r.body); cloudSay('Loaded the latest save from the server.'); }
+    // A save this browser has not seen (from a link, or written elsewhere to the same code): take it.
+    if (r.status === 200 && goodSave(r.body) && r.body.at !== cloud.at) {
+      cloudApply(r.body);
+      cloudSay(cloud.code !== mine && was ? 'Loaded the factory from the link. The one this browser had before is still saved under ' + was + '.' : 'Loaded the latest save from the server.');
+    }
   }
-  cloud.ready = true;
+  if (said) { cloudSay(said); ui.msg = said; ui.msgT = Date.now(); }
+  try { localStorage.setItem(CODE_KEY, cloud.code); } catch (e) {}
+  cloud.ready = true; cloudLink();
+  window.addEventListener('hashchange', () => { const c = codeFind(location.hash); if (c && c !== cloud.code) cloudUse(c).then(cloudLink); else cloudLink(); });
   cloudPush();
   setInterval(cloudPush, 30000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') cloudPush(); });
