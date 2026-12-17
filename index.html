@@ -233,9 +233,10 @@ let SIM = false;            // true while lookAhead() is running the belt ahead 
 function flash(t) { if (SIM) return; ui.msg = Date.now() - ui.msgT < 2500 && ui.msg ? ui.msg + ' ' + t : t; ui.msgT = Date.now(); }
 // Warehouses and markets are earned, in that order. A warehouse opens the first time a smelter
 // or assembler is held up because the belt already carries its limit of what it makes; a market
-// opens once warehouses are open and you hold MARKET_AT credits at one time. A factory saved
+// opens once warehouses are open and the depot has scrapped MARKET_SCRAP items in all to keep
+// the belt from jamming (S.scrapped; S.scrapBy splits it by item for the chart). A factory saved
 // before this rule keeps whatever it had already built.
-const MARKET_AT = 500;
+const MARKET_SCRAP = 50;
 function unl() {
   if (!S.unl) S.unl = { store: S.slots.some(sl => sl.m && passive(sl.m)), market: S.slots.some(sl => sl.m && sl.m.type === 'market') };
   return S.unl;
@@ -243,7 +244,7 @@ function unl() {
 function unlocks() {
   const u = unl();
   if (!u.store && S.limHit) { u.store = true; flash('The belt is carrying its limit. Warehouses are unlocked: build one on an empty plot to store the surplus.'); }
-  if (u.store && !u.market && S.credits >= MARKET_AT) { u.market = true; flash(`You have $${MARKET_AT}. Markets are unlocked: build one on an empty plot to sell surplus items.`); }
+  if (u.store && !u.market && (S.scrapped || 0) >= MARKET_SCRAP) { u.market = true; flash(`The depot has scrapped ${MARKET_SCRAP} items. Markets are unlocked: build one on an empty plot to sell surplus items.`); }
 }
 
 /* ---------- simulation ---------- */
@@ -278,7 +279,8 @@ function beltStep() {
     if (m.type === 'hq') {
       if (it && it === S.order.item) { b[c] = null; full--; tally('used', it); deliver(); }
       else if (it && full >= C * 0.9 && !SIM) {
-        b[c] = null; full--; cnt[it]--; tally('used', it); if (!S.scrapped++) flash('The belt is jammed. The depot is scrapping the overflow.');
+        b[c] = null; full--; cnt[it]--; tally('used', it); if (!S.scrapped) flash('The belt is jammed. The depot is scrapping the overflow.');
+        S.scrapped = (S.scrapped || 0) + 1; if (!S.scrapBy) S.scrapBy = {}; S.scrapBy[it] = (S.scrapBy[it] || 0) + 1;
         S.scrapRun = S.scrapT != null && S.t - S.scrapT < JAM_SHOWN ? S.scrapRun + 1 : 1; S.scrapT = S.t;   // feeds the "Next fixes" list
       }
       continue;
@@ -473,7 +475,7 @@ function menu() {
   if (ui.sub === 'more' && !m && !sl.terrain) {
     return { title: `Plot ${si + 1}: empty, more to build`, opts: [
       { label: `Warehouse&hellip; <small>$${COST.store}, pick an item to store</small>`, cost: 0, sub: 'store', lock: unl().store ? null : 'Unlocks when a smelter or assembler is held up by the belt limit' },
-      { label: `Market&hellip; <small>$${COST.market}, pick an item to sell</small>`, cost: 0, sub: 'market', lock: unl().market ? null : unl().store ? `Unlocks when you hold $${MARKET_AT}` : `Unlocks after warehouses, at $${MARKET_AT}` },
+      { label: `Market&hellip; <small>$${COST.market}, pick an item to sell</small>`, cost: 0, sub: 'market', lock: unl().market ? null : `Unlocks ${unl().store ? '' : 'after warehouses, '}when the depot has scrapped ${MARKET_SCRAP} items (${S.scrapped || 0} so far)` },
       opt(`Dig for stone <small>Makes this plot a deposit of ${DIG_STONE} stone</small>`, DIG_COST, () => { sl.terrain = 'stone'; sl.amount = DIG_STONE; }, S.order.idx >= unlockOf('stone') ? null : `Unlocks at order ${unlockOf('stone') + 1}`) ] };
   }
   if ((ui.sub === 'store' || ui.sub === 'market') && (!m || m.type === ui.sub) && !(sl.terrain && !m)) {
@@ -969,7 +971,7 @@ function drawStats() {
     lx += 24 + ctx.measureText(label).width + 22;
   }
   text(`last ${KEEP * BUCKET / 60} minutes of walking, 30 seconds a step`, lx, ly + 1, small, css.dim);
-  const cols = gw >= 720 ? 4 : 2, rows = Math.ceil(ids.length / cols), gy = 70, gap = 12;
+  const cols = gw >= 720 ? 4 : 2, rows = Math.ceil((ids.length + 1) / cols), gy = 70, gap = 12;
   const cw = (gw - (cols - 1) * gap) / cols, ch = (h - gy - 10 - (rows - 1) * gap) / rows;
   let peak = 0;
   for (const b of hist) for (const id of ids) peak = Math.max(peak, (b.made[id] || 0), (b.used[id] || 0));
@@ -1010,6 +1012,42 @@ function drawStats() {
     }
     if (hover) text(`${((n - 1 - show) * BUCKET / 60).toFixed(1)} min ago`, rx, y + 18, small, css.dim, 'right');
   });
+
+  // everything the depot has ever scrapped to keep the belt moving, one bar per item; the tile
+  // takes whatever is left of the last row of the grid
+  const si = ids.length, span = cols - si % cols, sx = gx + (si % cols) * (cw + gap), sy = gy + Math.floor(si / cols) * (ch + gap), tw = span * cw + (span - 1) * gap;
+  ctx.fillStyle = css.floor2; ctx.fillRect(sx, sy, tw, ch);
+  const by = S.scrapBy || {}, total = S.scrapped || 0, known = Object.values(by).reduce((a, v) => a + v, 0);
+  const wide = tw >= 420, top0 = wide ? 36 : 54;                // a wide tile has room for its note beside the title
+  const px = sx + 34, py = sy + top0, pw = tw - 34 - 14, ph = ch - top0 - 24, colW = pw / ids.length;
+  let hov = -1;
+  if (ph >= 20 && ui.mx != null && ui.mx >= px && ui.mx < px + pw && ui.my >= sy && ui.my <= sy + ch) hov = Math.floor((ui.mx - px) / colW);
+  const num = String(hov < 0 ? total : by[ids[hov]] || 0);
+  text(num, sx + tw - 10, sy + 18, strong, css.ink, 'right');
+  const numW = ctx.measureText(num).width;
+  ctx.font = strong; ctx.fillStyle = css.ink; ctx.textAlign = 'left';
+  const ttl = hov < 0 ? 'Scrapped to stop jams, all time' : `${cap(ITEMS[ids[hov]].name)} scrapped`, ttlW = Math.min(ctx.measureText(ttl).width, tw - 34 - numW);
+  ctx.fillText(ttl, sx + 14, sy + 18, tw - 34 - numW);
+  ctx.font = small; ctx.fillStyle = unl().market ? css.dim : css.haz;
+  const note = !unl().market ? `Markets unlock at ${MARKET_SCRAP} scrapped${unl().store ? '' : ', after warehouses'}`
+    : total > known ? `${total - known} from before this was counted by item` : 'Overflow the depot threw away';
+  if (wide) ctx.fillText(note, sx + 14 + ttlW + 16, sy + 19, tw - 34 - numW - ttlW - 26); else ctx.fillText(note, sx + 14, sy + 38, tw - 28);
+  if (ph >= 20) {
+    const top2 = Math.max(4, Math.ceil(Math.max(0, ...ids.map(id => by[id] || 0)) / 4) * 4), bwid = Math.max(2, Math.min(30, colW * 0.7));
+    ctx.fillStyle = css.joint; ctx.fillRect(px, py, pw, 1);
+    text(String(top2), px - 6, py + 1, small, css.dim, 'right'); text('0', px - 6, py + ph, small, css.dim, 'right');
+    if (hov >= 0) { ctx.fillStyle = css.joint; ctx.fillRect(px + colW * hov, py, colW, ph); }
+    ids.forEach((id, k) => {
+      const v = by[id] || 0, x = px + colW * (k + 0.5), bh2 = ph * v / top2;
+      ctx.globalAlpha = hov >= 0 && k !== hov ? 0.55 : 1;
+      if (v) { ctx.fillStyle = css.haz; ctx.fillRect(x - bwid / 2, py + ph - bh2, bwid, bh2); }
+      ctx.globalAlpha = 1;
+      if (v && colW >= 30 && ph >= 40 && bh2 < ph - 16) text(String(v), x, py + ph - bh2 - 9, small, css.dim, 'center');
+      drawItem(id, x, sy + ch - 12, Math.min(5.5, colW * 0.38));
+    });
+    ctx.fillStyle = css.dim; ctx.fillRect(px, py + ph - 0.5, pw, 1);
+    if (!total) text('Nothing scrapped yet.', px + pw / 2, py + ph / 2, small, css.dim, 'center');
+  }
 }
 
 /* ---------- tech tree ---------- */
@@ -1082,7 +1120,7 @@ function drawTech() {
     ['Assembler', COST.assembler, idx >= 1, openOf('assembler'), 'After order 1', idx === 0],
     ['Steel mill', COST.mill, open('steel'), '2 iron plates make a steel bar', `After order ${unlockOf('steel')}`, idx + 1 === unlockOf('steel')],
     ['Warehouse', COST.store, u.store, `Stores one item, ${STORE_PER_LEVEL} a level`, 'When the belt limit holds up a smelter or assembler', true],
-    ['Market', COST.market, u.market, 'Sells one item at half value', u.store ? `When you hold $${MARKET_AT} (now $${S.credits})` : `After warehouses, when you hold $${MARKET_AT}`, u.store]];
+    ['Market', COST.market, u.market, 'Sells one item at half value', `${u.store ? 'When' : 'After warehouses, when'} the depot has scrapped ${MARKET_SCRAP} items (now ${S.scrapped || 0})`, u.store]];
   const bw6 = (w - 2 * pad - 5 * gap) / 6;
   B.forEach(([name, cost, ok, note, need, next], i) => {
     const x = pad + i * (bw6 + gap);
