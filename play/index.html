@@ -223,6 +223,7 @@ const ITEMS = {
   furnace: { name: 'furnace',      c: '#ff8a5c', shape: 'tri',     value: 30 },
   engine:  { name: 'engine',       c: '#e25b8f', shape: 'chip',    value: 90 },
   generator: { name: 'generator',  c: '#fff07a', shape: 'star',    value: 250 },
+  drill:   { name: 'mining drill', c: '#4fd1c5', shape: 'drill',   value: 320 },
 };
 const RECIPES = {
   plate:   { in: { ore: 1 },             n: 1, time: 6,  by: 'smelter',   unlock: 0 },
@@ -236,6 +237,7 @@ const RECIPES = {
   furnace: { in: { brick: 4, steel: 1 }, n: 1, time: 14, by: 'assembler', unlock: 6 },
   engine:  { in: { motor: 1, steel: 2 }, n: 1, time: 20, by: 'assembler', unlock: 7 },
   generator: { in: { engine: 1, furnace: 1 }, n: 1, time: 24, by: 'assembler', unlock: 8 },
+  drill:   { in: { coal: 2, wire: 4, generator: 1 }, n: 1, time: 30, by: 'assembler', unlock: 9, power: true },   // power: assembled only on the wire, never by burning coal
 };
 // An item is open once you have reached order number (unlock + 1), i.e. filled `unlock` orders.
 // Each one opens an order ahead of its first order, so there is time to build for it.
@@ -251,8 +253,9 @@ const ORDERS = [
   { item: 'furnace', need: 15, reward: 700 },
   { item: 'engine', need: 10, reward: 1200 },
   { item: 'generator', need: 6, reward: 2000 },
+  { item: 'drill', need: 4, reward: 2500 },
 ];
-const ENDLESS = ['gear', 'circuit', 'motor', 'furnace', 'engine', 'generator'];
+const ENDLESS = ['gear', 'circuit', 'motor', 'furnace', 'engine', 'generator', 'drill'];
 const mod = (a, n) => ((a % n) + n) % n;
 const pl = it => /ore$|^wire$|^stone$|^coal$/.test(it) ? ITEMS[it].name : ITEMS[it].name + 's';
 const cap = s => s[0].toUpperCase() + s.slice(1);
@@ -287,7 +290,8 @@ let S = null;
 const POWER = ['plant', 'solar', 'wind', 'battery'];
 const isGen = m => !!m && POWER.includes(m.type);
 const crafts = m => !!m && (m.type === 'smelter' || m.type === 'assembler' || m.type === 'mill');
-const burnsCoal = m => crafts(m) && !m.on;
+const needsPower = m => crafts(m) && !!RECIPES[m.recipe] && !!RECIPES[m.recipe].power;   // a recipe that can only be made on power
+const burnsCoal = m => crafts(m) && !m.on && !needsPower(m);
 const DRAW_KW = { smelter: 90, mill: 120, assembler: 15 };     // while working, at level 1
 const COAL_CRAFTS = { smelter: 1, mill: 1, assembler: 2 };      // crafts per coal, burning it directly
 const PLANT_KW = 300, COAL_KJ = 2400, SOLAR_KW = 60, WIND_KW = 100, BAT_KJ = 3000, BAT_KW = 150, DAY = 480, WIRE_COST = 10;
@@ -301,11 +305,11 @@ const windNow = t => Math.max(0, Math.min(1, 0.55 + 0.3 * Math.sin(t / 23) + 0.2
 function inCap(m, it) {
   if (!m || passive(m) || m.type === 'hq' || m.type === 'mine') return 0;
   if (it === 'coal' && m.type === 'plant') return 4;
-  if (it === 'coal' && burnsCoal(m)) return 2;
-  const r = RECIPES[m.recipe]; return r && r.in[it] ? r.in[it] * 2 : 0;
+  const r = RECIPES[m.recipe], want = r && r.in[it] ? r.in[it] * 2 : 0;
+  return it === 'coal' && burnsCoal(m) ? want + 2 : want;     // fuel on top of any coal the recipe uses
 }
 // How many it needs before it can go on.
-const needOf = (m, X) => X === 'coal' && (m.type === 'plant' || burnsCoal(m)) ? 1 : RECIPES[m.recipe] && RECIPES[m.recipe].in[X] || 0;
+const needOf = (m, X) => (X === 'coal' && (m.type === 'plant' || burnsCoal(m)) ? 1 : 0) + (RECIPES[m.recipe] && RECIPES[m.recipe].in[X] || 0);
 // At most WIRE_RUN wires in a row. A plot with a power building (plant, solar panel, windmill or
 // battery) on it ends one run and starts the next, so it can bridge a full run on either side. A
 // run that is too long (a power building was demolished, or a loop extension added a wire) carries
@@ -444,6 +448,7 @@ function wireAhead() {
 function connectHere() {
   const m = S.slots[sel()].m;
   if (!crafts(m) && !isGen(m)) { flash(m ? `A ${TYPE[m.type]} uses no power.` : 'Nothing here to connect.'); return; }
+  if (needsPower(m) && m.on) { flash(`${cap(pl(m.recipe))} can only be made on power, so this ${TYPE[m.type]} stays on the wire.`); return; }
   m.on = !m.on;
   flash(crafts(m) ? (m.on ? `Connected. This ${TYPE[m.type]} now runs on power, not coal.` : `Disconnected. This ${TYPE[m.type]} burns coal again.`)
     : m.on ? `Connected. This ${TYPE[m.type]} feeds the wire.` : `Disconnected. This ${TYPE[m.type]} no longer feeds the wire.`);
@@ -609,9 +614,10 @@ function tickMachine(sl, dt) {
     else { m.state = 'working'; m.prog += dt * sp / MINE_TIME; if (m.prog >= 1) { m.prog = 0; m.outb++; sl.amount--; } }
   } else {
     const r = RECIPES[m.recipe];
-    if (!m.crafting) {
+    if (!m.crafting && needsPower(m) && !m.on) m.state = 'nopower';
+    else if (!m.crafting) {
       const miss = Object.keys(r.in).filter(i => (m.inb[i] || 0) < r.in[i]);
-      if (burnsCoal(m) && !((m.fuel || 0) > 0) && !((m.inb.coal || 0) >= 1)) miss.push('coal');
+      if (burnsCoal(m) && !((m.fuel || 0) > 0) && !((m.inb.coal || 0) >= (r.in.coal || 0) + 1) && !miss.includes('coal')) miss.push('coal');
       if (m.outb + r.n > OUTCAP) m.state = 'full';
       else if (miss.length) { m.state = 'starved'; m.miss = miss.map(i => ITEMS[i].name).join(' and '); }
       else {
@@ -621,7 +627,7 @@ function tickMachine(sl, dt) {
       }
     }
     if (m.crafting) {
-      const pf = m.on ? m.pf || 0 : 1;
+      const pf = m.on ? m.pf || 0 : needsPower(m) ? 0 : 1;
       m.state = pf > 0 ? 'working' : 'nopower'; m.prog += dt * sp / r.time * pf;
       if (m.prog >= 1) { m.prog = 0; m.crafting = false; m.outb += r.n; }
     }
@@ -669,7 +675,7 @@ function todos() {
     if (m.type === 'mine' && sl.amount <= 0) { text = 'Mine ran dry. Prospect deeper or demolish it.'; sev = 2; }
     else if (m.type === 'mine' && sl.amount <= 15) { text = `Deposit nearly empty, ${sl.amount} left.`; sev = 1; }
     else if (m.type === 'plant' && m.state === 'starved' && m.bad >= 20) { text = 'Power plant is out of coal.'; sev = 2; }
-    else if (m.state === 'nopower' && m.bad >= 10) { text = `${cap(TYPE[m.type])} for ${pl(m.recipe)} has no power. Put a power plant or battery on its wire, or disconnect it to burn coal.`; sev = 2; }
+    else if (m.state === 'nopower' && m.bad >= 10) { text = `${cap(TYPE[m.type])} for ${pl(m.recipe)} has no power. Put a power plant or battery on its wire${needsPower(m) ? `; ${pl(m.recipe)} can only be made on power` : ', or disconnect it to burn coal'}.`; sev = 2; }
     else if (crafts(m) && m.state === 'starved' && m.bad >= 30) { text = `${cap(TYPE[m.type])} for ${pl(m.recipe)} is starved of ${m.miss}.`; sev = 2; }
     if (!text) return;
     const fwd = mod((si * SPACING - S.pos) * S.dir, L), back = L - fwd;
@@ -693,7 +699,7 @@ function todos() {
 /* ---------- choices at the plot you are passing ---------- */
 const lockNote = r => S.order.idx >= RECIPES[r].unlock ? null : `Unlocks at order ${RECIPES[r].unlock + 1}`;
 const opt = (label, cost, run, lock) => ({ label, cost: cost || 0, run, lock: lock || null });
-function setRecipe(m, r) { m.recipe = r; m.inb = {}; m.outb = 0; m.prog = 0; m.crafting = false; m.bad = 0; m.stock = 0; }
+function setRecipe(m, r) { m.recipe = r; if (needsPower(m)) m.on = true; m.inb = {}; m.outb = 0; m.prog = 0; m.crafting = false; m.bad = 0; m.stock = 0; }
 // Four new plots, each opened as a gap where the loop is most built up: between the two
 // neighbours that are farthest from any open plot (ties go to the spot nearest that quarter of
 // the loop). Buildings keep their order; each gap gets K empty belt cells, and the walker is
@@ -741,7 +747,7 @@ function menu() {
   if (ui.sub === 'asm' && (!m || m.type === 'assembler')) {
     return { title: m ? 'Change what this assembler makes' : 'Build an assembler that makes', opts:
       paged(Object.keys(RECIPES).filter(r => RECIPES[r].by === 'assembler').map(r => opt(cap(pl(r)), m ? 0 : COST.assembler,
-        () => { if (m) setRecipe(m, r); else sl.m = mk('assembler', r); },
+        () => { if (m) setRecipe(m, r); else { sl.m = mk('assembler', r); if (needsPower(sl.m)) sl.m.on = true; } },
         lockNote(r) || (m && m.recipe === r ? 'Making these now' : null)))) };
   }
   if (ui.sub === 'smelt' && (!m || m.type === 'smelter')) {
@@ -825,7 +831,8 @@ function powerOpts(si) {
     opt(`Solar panel <small>Up to ${SOLAR_KW} kW in daylight</small>`, COST.solar, () => { sl.m = mk('solar'); }, powerLock('solar')),
     opt(`Windmill <small>Up to ${WIND_KW} kW, with the wind</small>`, COST.wind, () => { sl.m = mk('wind'); }, powerLock('wind')),
     ...wires]);
-  const conn = crafts(m) ? opt(m.on ? 'Disconnect from the wire <small>Burns coal instead</small>' : `Connect to the wire <small>Runs on power instead of coal: ${Math.round(DRAW_KW[m.type] * LVL[m.level])} kW while working</small>`, 0, () => { m.on = !m.on; })
+  const conn = needsPower(m) ? opt('Disconnect from the wire', 0, () => {}, `${cap(pl(m.recipe))} can only be made on power`)
+    : crafts(m) ? opt(m.on ? 'Disconnect from the wire <small>Burns coal instead</small>' : `Connect to the wire <small>Runs on power instead of coal: ${Math.round(DRAW_KW[m.type] * LVL[m.level])} kW while working</small>`, 0, () => { m.on = !m.on; })
     : isGen(m) ? opt(m.on ? 'Disconnect from the wire' : 'Connect to the wire <small>Feeds the wire</small>', 0, () => { m.on = !m.on; })
     : opt('Connect to the wire', 0, () => {}, m ? `A ${TYPE[m.type]} uses no power` : 'Nothing here to connect');
   return [conn, ...wires];
@@ -858,7 +865,7 @@ function statusOf(si) {
   if (m.type === 'store') return `Holds ${m.stock} of ${storeCap(m)} ${pl(m.recipe)}. Takes one off the belt when nothing would use it before it came back round, and puts one back when a machine would otherwise run short.`;
   if (m.type === 'market') return `Sells ${pl(m.recipe)} for $${price(m.recipe)} each, but only ones nothing would use before they came back round. One sale every ${+(MARKET_TIME / LVL[m.level]).toFixed(1)} s at most. Sold ${m.sold || 0} so far.`;
   const what = m.type === 'mine' ? `${cap(ITEMS[sl.terrain].name)}, ${sl.amount} left in the ground. ` : `Makes ${pl(m.recipe)}. `;
-  const fuel = !crafts(m) ? '' : m.on ? ` On the wire, ${kw(DRAW_KW[m.type] * LVL[m.level])} kW while working.`
+  const fuel = !crafts(m) ? '' : needsPower(m) ? ` Only on power: ${kw(DRAW_KW[m.type] * LVL[m.level])} kW while working.` : m.on ? ` On the wire, ${kw(DRAW_KW[m.type] * LVL[m.level])} kW while working.`
     : ` Burns coal: ${COAL_CRAFTS[m.type] === 1 ? 'one for each' : `one for every ${COAL_CRAFTS[m.type]}`} it makes.`;
   return what + stateHtml(m) + fuel;
 }
@@ -1050,6 +1057,7 @@ function drawItem(item, x, y, s) {
   else if (it.shape === 'hex') { for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx[i ? 'lineTo' : 'moveTo'](x + s * 1.15 * Math.cos(a), y + s * 1.15 * Math.sin(a)); } ctx.closePath(); }
   else if (it.shape === 'bar') ctx.rect(x - s * 1.35, y - s * 0.7, s * 2.7, s * 1.4);
   else if (it.shape === 'tri') { ctx.moveTo(x, y - s * 1.3); ctx.lineTo(x + s * 1.3, y + s); ctx.lineTo(x - s * 1.3, y + s); ctx.closePath(); }
+  else if (it.shape === 'drill') { for (const [a, b] of [[-1.25, -0.8], [0.35, -0.8], [1.45, 0], [0.35, 0.8], [-1.25, 0.8]]) ctx.lineTo(x + a * s, y + b * s); ctx.closePath(); }
   else if (it.shape === 'star') { for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, r = s * (i % 2 ? 0.65 : 1.45); ctx[i ? 'lineTo' : 'moveTo'](x + r * Math.cos(a), y + r * Math.sin(a)); } ctx.closePath(); }
   else ctx.arc(x, y, s * 1.2, 0, 7);
   ctx.fill(); ctx.stroke();
@@ -1418,8 +1426,9 @@ function drawStats() {
 /* ---------- tech tree ---------- */
 // What is made from what, and which order has to be filled before each step opens up.
 // [column, row] for each item; rows run 0 to 4. Placed so no arrow passes behind a box.
-const TECH_POS = { cuore: [0, 0], cuplate: [1, 0], wire: [2, 0], ore: [0, 1], plate: [1, 1], circuit: [3, 1], gear: [2, 2], steel: [2, 3], coal: [0, 2.5],
-  stone: [0, 4], brick: [1, 4], motor: [4, 1.5], furnace: [3, 3.5], engine: [5, 2.25], generator: [6, 2.9] };
+const TECH_POS = { cuore: [0, 0], cuplate: [1, 0], wire: [2, 0], ore: [0, 1], plate: [1, 1], circuit: [3, 1], gear: [2, 2], steel: [2, 3], coal: [6, 0],
+  stone: [0, 4], brick: [1, 4], motor: [4, 1.5], furnace: [3, 3.5], engine: [5, 2.25], generator: [6, 2.9], drill: [7, 1.5] };
+const TECH_COLS = 1 + Math.max(...Object.values(TECH_POS).map(q => q[0]));
 function drawTech() {
   const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
@@ -1435,13 +1444,13 @@ function drawTech() {
   const idx = S.order.idx, pad = 18, gap = 10, open = i => idx >= unlockOf(i);
   text('TECH TREE', pad, 24, head, css.ink);
   text(idx < ORDERS.length ? `Filling an order opens the next step. You are on order ${idx + 1} of the first ${ORDERS.length}. A number on an arrow is how many are needed.`
-    : 'Everything is unlocked. Orders now repeat from gears up to generators, and grow each round. A number on an arrow is how many are needed.', pad, 48, body, css.dim, 'left', w - 2 * pad);
+    : 'Everything is unlocked. Orders now repeat from gears up to mining drills, and grow each round. A number on an arrow is how many are needed.', pad, 48, body, css.dim, 'left', w - 2 * pad);
   if (ui.paused) text(STOP_MSG, w - pad, 24, strong, css.bad, 'right');
 
-  // the scripted orders and what each one opens, five to a row
-  const oy = 66, oh = 46, ow = (w - 2 * pad - 4 * gap) / 5, orows = Math.ceil(ORDERS.length / 5);
+  // the scripted orders and what each one opens, in two rows
+  const per = Math.ceil(ORDERS.length / 2), oy = 66, oh = 46, ow = (w - 2 * pad - (per - 1) * gap) / per, orows = Math.ceil(ORDERS.length / per);
   ORDERS.forEach((o, i) => {
-    const x = pad + (i % 5) * (ow + gap), y = oy + Math.floor(i / 5) * (oh + 8), done = idx > i, cur = idx === i;
+    const x = pad + (i % per) * (ow + gap), y = oy + Math.floor(i / per) * (oh + 8), done = idx > i, cur = idx === i;
     box(x, y, ow, oh, done ? css.ok : cur ? css.haz : css.joint, !done && !cur);
     drawItem(o.item, x + 14, y + 14, 5.5);
     text(`Order ${i + 1}: ${o.need} ${pl(o.item)}`, x + 28, y + 15, strong, done || cur ? css.ink : css.dim, 'left', ow - 28 - 58);
@@ -1449,12 +1458,12 @@ function drawTech() {
     const opens = Object.keys(ITEMS).filter(r => RECIPES[r] && unlockOf(r) === i + 1).map(pl);
     for (const t in POWER_UNLOCK) if (POWER_UNLOCK[t] === i + 1) opens.push(plural(t, 2));
     if (unlockOf('gear') === i + 1) opens.push('assemblers'); if (unlockOf('steel') === i + 1) opens.push('steel mills'); if (i === ORDERS.length - 1) opens.push('endless orders');
-    text('Opens ' + opens.join(', '), x + 10, y + 33, small, css.dim, 'left', ow - 18);
+    if (opens.length) text('Opens ' + opens.join(', '), x + 10, y + 33, small, css.dim, 'left', ow - 18);
   });
 
   // what is made from what
   const bh = 46, by = h - 2 * bh - 18, gy = oy + orows * (oh + 8) + 8, gh = by - 12 - gy;
-  const nh = Math.max(34, Math.min(50, gh / 5.6)), colW = (w - 2 * pad) / 7, nw = Math.min(210, colW - 22);
+  const nh = Math.max(34, Math.min(50, gh / 5.6)), colW = (w - 2 * pad) / TECH_COLS, nw = Math.min(210, colW - 22);
   const cx = i => pad + colW * (TECH_POS[i][0] + 0.5), cy = i => gy + nh / 2 + Math.max(0, gh - nh) * TECH_POS[i][1] / 4;
   const badges = [];                               // how many are needed, on a disc at the arrowhead, drawn over the boxes
   for (const r in RECIPES) for (const i in RECIPES[r].in) {
