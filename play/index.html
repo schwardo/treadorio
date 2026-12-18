@@ -495,9 +495,10 @@ const BUCKET = 30, KEEP = 40, QMAX = 4, JAM_SHOWN = 60;   // a jam stays on the 
 // The belt can have a second lane (bought at the depot, S.belt2), running beside the first in
 // the same direction. Each machine works with both lanes at its plot, and the limits and the
 // jam point count the cells of both, so two lanes carry twice as much.
-const LANE2_COST = 500;
-const lanes = () => S.belt2 ? [S.belt, S.belt2] : [S.belt];
-const beltCells = () => S.belt.length * (S.belt2 ? 2 : 1);
+// A third lane (S.belt3) is a much dearer second purchase, open once the second lane is built.
+const LANE2_COST = 500, LANE3_COST = 5000;
+const lanes = () => S.belt3 ? [S.belt, S.belt2, S.belt3] : S.belt2 ? [S.belt, S.belt2] : [S.belt];
+const beltCells = () => S.belt.length * lanes().length;
 function quotaNow(lvl, cells = beltCells()) {
   if (lvl == null && S.qoff) return Infinity;
   const n = Math.max(8, Object.keys(ITEMS).filter(i => S.order.idx >= unlockOf(i)).length);
@@ -571,7 +572,7 @@ function beltStep() {
 const wantsX = (m, X) => inCap(m, X) > 0;
 function lookAhead(c, X, eachStep) {
   const real = S, C = real.belt.length;
-  S = { slots: JSON.parse(JSON.stringify(real.slots)), belt: real.belt.slice(), belt2: real.belt2 && real.belt2.slice(), order: { ...real.order }, qlvl: real.qlvl, credits: 0, scrapped: 1,
+  S = { slots: JSON.parse(JSON.stringify(real.slots)), belt: real.belt.slice(), belt2: real.belt2 && real.belt2.slice(), belt3: real.belt3 && real.belt3.slice(), order: { ...real.order }, qlvl: real.qlvl, credits: 0, scrapped: 1,
     stats: { acc: 0, made: {}, used: {}, hist: [] } };
   SIM = true;
   try {
@@ -585,7 +586,7 @@ function lookAhead(c, X, eachStep) {
 }
 function wouldUse(c, X, l = 0) {
   if (S.order.item !== X && !S.slots.some(sl => wantsX(sl.m, X))) return false;
-  return lookAhead(c, X, (i, C) => (l ? S.belt2 : S.belt)[(c + i) % C] !== X);
+  return lookAhead(c, X, (i, C) => lanes()[l][(c + i) % C] !== X);
 }
 function wouldStarve(c, X) {
   if (S.order.item === X) return true;
@@ -792,7 +793,9 @@ function menu() {
   if (m.type === 'hq') return { title: `Plot ${si + 1}: depot`, opts: [
     opt('Extend the loop by 4 plots <small>Opens 4 gaps between buildings</small>', 150 + 100 * S.ext, extend, S.slots.length >= MAXSLOTS ? 'The loop is at full size' : null),
     { label: `Belt limit&hellip; <small>${S.qoff ? 'Off: machines add until the belt jams' : `${quotaNow()} of each item, step ${(S.qlvl || 0) + 1} of ${QMAX + 1}`}</small>`, cost: 0, sub: 'qlim' },
-    S.belt2 ? opt('Second lane', 0, () => {}, 'Built. The belt has two lanes')
+    S.belt3 ? opt('Third lane', 0, () => {}, 'Built. The belt has three lanes')
+      : S.belt2 ? opt(`Add a third lane <small>Half as much room again: ${quotaNow(S.qlvl || 0)} to ${quotaNow(S.qlvl || 0, 3 * S.belt.length)} of each item, and half as much again before it jams</small>`, LANE3_COST,
+        () => { S.belt3 = Array(S.belt.length).fill(null); flash('Third lane added. The belt now carries three times what one lane does.'); })
       : opt(`Add a second lane <small>Twice the room on the belt: ${quotaNow(S.qlvl || 0)} to ${quotaNow(S.qlvl || 0, 2 * S.belt.length)} of each item, and twice as much before it jams</small>`, LANE2_COST,
         () => { S.belt2 = Array(S.belt.length).fill(null); flash('Second lane added. The belt now carries twice as much.'); }), pw ] };
   const up = m.level < 3
@@ -1085,9 +1088,10 @@ function draw() {
     const p = at(g, (i + phase + 0.5) / C);
     ctx.beginPath(); ctx.moveTo(p.x - p.nx * bw * 0.4, p.y - p.ny * bw * 0.4); ctx.lineTo(p.x + p.nx * bw * 0.4, p.y + p.ny * bw * 0.4); ctx.stroke();
   }
-  if (S.belt2) { trace(g, 0); ctx.strokeStyle = '#3a4148'; ctx.lineWidth = Math.max(1, bw * 0.06); ctx.stroke(); }
+  const nl = lanes().length, gapL = nl > 2 ? bw * 0.3 : bw * 0.46;     // spacing between lane centres
+  for (let d = 1; d < nl; d++) { trace(g, ((nl - 1) / 2 - d + 0.5) * gapL); ctx.strokeStyle = '#3a4148'; ctx.lineWidth = Math.max(1, bw * 0.06); ctx.stroke(); }
   lanes().forEach((b, l, all) => {
-    const off = all.length > 1 ? (l ? -1 : 1) * bw * 0.23 : 0, r = all.length > 1 ? bw * 0.19 : bw * 0.28;
+    const off = ((all.length - 1) / 2 - l) * gapL, r = all.length > 2 ? bw * 0.13 : all.length > 1 ? bw * 0.19 : bw * 0.28;
     for (let i = 0; i < C; i++) if (b[i]) { const p = at(g, (i + phase) / C); drawItem(b[i], p.x + p.nx * off, p.y + p.ny * off, r); }
   });
   // wires, just outside the belt, from plot to plot
@@ -1243,10 +1247,10 @@ function drawFP() {
     const zd = ahead((i + phase + 0.5) * cell);
     if (zd > NEAR && zd < FAR) { ctx.globalAlpha = fog(zd); line(P(x1, bh, zd), P(x2, bh, zd)); }
     lanes().forEach((b, l, all) => {
-      if (b[i]) { const z = ahead((i + phase) * cell); if (z > 1 && z < FAR) onBelt.push([z, b[i], all.length > 1 ? (l ? 1.9 : 1.5) : 1.7, all.length > 1 ? 0.1 : 0.14]); }
+      if (b[i]) { const z = ahead((i + phase) * cell); if (z > 1 && z < FAR) onBelt.push([z, b[i], all.length > 2 ? 1.45 + 0.25 * l : all.length > 1 ? (l ? 1.9 : 1.5) : 1.7, all.length > 2 ? 0.075 : all.length > 1 ? 0.1 : 0.14]); }
     });
   }
-  if (S.belt2) { ctx.globalAlpha = 1; ctx.strokeStyle = '#3a4148'; line(P(side * 1.7, bh, NEAR), P(side * 1.7, bh, FAR)); ctx.strokeStyle = '#2b3136'; }
+  if (S.belt2) { ctx.globalAlpha = 1; ctx.strokeStyle = '#3a4148'; for (const x of S.belt3 ? [1.575, 1.825] : [1.7]) line(P(side * x, bh, NEAR), P(side * x, bh, FAR)); ctx.strokeStyle = '#2b3136'; }
   onBelt.sort((a, b) => b[0] - a[0]);
   for (const [z, it, x, k] of onBelt) {
     const s = Math.max(1.5, f * k / z), p = P(side * x, bh, z);
@@ -1303,7 +1307,7 @@ function drawStats() {
   const held = {}; for (const sl of S.slots) if (sl.m && sl.m.type === 'store' && sl.m.stock) held[sl.m.recipe] = (held[sl.m.recipe] || 0) + sl.m.stock;
   const quota = quotaNow(), top = Math.max(isFinite(quota) ? quota : 1, ...ids.map(i => cnt[i] || 0));
   text('ON THE BELT NOW', pad, 24, head, css.ink);
-  text(`${full} of ${C} belt cells are full${S.belt2 ? ' (two lanes)' : ''}`, pad, 48, body, css.dim);
+  text(`${full} of ${C} belt cells are full${S.belt3 ? ' (three lanes)' : S.belt2 ? ' (two lanes)' : ''}`, pad, 48, body, css.dim);
   const y0 = 92, rowH = Math.min(40, (h - y0 - 56) / ids.length), bx = pad + 128, bw = leftW - 128 - 34, bh = Math.min(18, rowH * 0.5);
   if (isFinite(quota)) {
     const qx = bx + bw * quota / top;
