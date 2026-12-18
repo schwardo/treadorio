@@ -163,6 +163,19 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
 </footer>
 <script>
 'use strict';
+// Older browsers (Chrome before 99, Firefox before 112, such as the web engine on an old Android
+// treadmill screen) have no canvas roundRect. This adds the path it draws: radii as one number or
+// [top-left, top-right, bottom-right, bottom-left].
+if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D.prototype.roundRect) {
+  CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+    const a = Array.isArray(r) ? r : [r || 0], k = Math.min(Math.abs(w), Math.abs(h)) / 2;
+    const [tl, tr, br, bl] = (a.length === 1 ? [a[0], a[0], a[0], a[0]] : a.length === 2 ? [a[0], a[1], a[0], a[1]] : a.length === 3 ? [a[0], a[1], a[2], a[1]] : a).map(v => Math.min(k, Math.max(0, +v || 0)));
+    this.moveTo(x + tl, y);
+    this.arcTo(x + w, y, x + w, y + h, tr); this.arcTo(x + w, y + h, x, y + h, br);
+    this.arcTo(x, y + h, x, y, bl); this.arcTo(x, y, x + w, y, tl);
+    this.closePath();
+  };
+}
 /* ---------- rules ---------- */
 const SPACING = 20, K = 4, BELT_DT = 0.5, OUTCAP = 4, MAXSLOTS = 40, SAVE_KEY = 'treadline-v1'; // storage keys and the export marker keep the game's first name (Treadline) so existing saves still load
 const MINE_TIME = 6, LVL = [0, 1, 1.6, 2.5], UPMULT = [0, 0, 1.5, 3];
