@@ -1094,7 +1094,7 @@ function draw() {
       if (sl.terrain) { ctx.fillStyle = css.ink; ctx.font = `600 ${Math.round(bs * 0.36)}px ${css.body}`; ctx.fillText(sl.amount, x, y); }
     } else {
       const edge = edgeOf(m), trouble = edge === css.bad;
-      ctx.fillStyle = m.type === 'hq' ? '#4a4320' : css.floor2; ctx.fillRect(x - bs / 2, y - bs / 2, bs, bs);
+      ctx.fillStyle = css.floor2; ctx.fillRect(x - bs / 2, y - bs / 2, bs, bs);
       if (m.type === 'store' || m.type === 'battery') { const f = m.type === 'store' ? m.stock / storeCap(m) : (m.store || 0) / batCap(m); ctx.fillStyle = 'rgba(244,197,49,.3)'; ctx.fillRect(x - bs / 2, y + bs / 2 - bs * f, bs, bs * f); }
       else if (!isGen(m) && m.type !== 'hq' && m.state === 'working') { ctx.fillStyle = 'rgba(116,211,145,.28)'; ctx.fillRect(x - bs / 2, y + bs / 2 - bs * m.prog, bs, bs * m.prog); }
       ctx.strokeStyle = edge; ctx.lineWidth = trouble ? 4 : 3; ctx.strokeRect(x - bs / 2, y - bs / 2, bs, bs);
@@ -1148,7 +1148,7 @@ const SIGN = { mine: 'MINE', smelter: 'SMELTER', assembler: 'ASSEMBLER', mill: '
 function edgeOf(m) {
   if (m.state === 'depleted' || m.state === 'nopower' || (m.state === 'starved' && m.bad >= 30)) return css.bad;
   if (isGen(m)) return !m.on ? css.dim : m.state === 'starved' ? css.warn : m.state === 'working' || m.state === 'charging' ? css.ok : css.dim;
-  return m.type === 'hq' ? css.haz : m.state === 'working' ? css.ok : m.state === 'full' ? css.warn : css.dim;
+  return m.state === 'working' ? css.ok : m.state === 'full' ? css.warn : css.dim;
 }
 function drawFP() {
   const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
@@ -1198,7 +1198,7 @@ function drawFP() {
     }
     ctx.globalAlpha = fog(z);
     if (m) {
-      const edge = edgeOf(m), body = m.type === 'hq' ? '#4a4320' : css.floor2;
+      const edge = edgeOf(m), body = css.floor2;
       quad([P(mx1, 0, za), P(mx1, 2.2, za), P(mx1, 2.2, zb), P(mx1, 0, zb)], body, edge, 2);
       if (z - 1.5 > NEAR) {
         quad([P(mx1, 0, za), P(mx1, 2.2, za), P(mx2, 2.2, za), P(mx2, 0, za)], '#454d54', edge, 2);
