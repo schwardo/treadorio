@@ -464,6 +464,8 @@ const loopLen = () => S.slots.length * SPACING;
 const sel = () => mod(Math.round(S.pos / SPACING), S.slots.length);
 const outOf = sl => sl.m.type === 'mine' ? sl.terrain : sl.m.recipe;
 let SIM = false;            // true while lookAhead() is running the belt ahead on a copy
+let SIM_MKT = null;         // ...with markets selling in it too (a warehouse's look-ahead): { l, c, i }, the
+                            // lane, cell and step of the one item being asked about, the only one they sell
 function flash(t) { if (SIM) return; ui.msg = Date.now() - ui.msgT < 2500 && ui.msg ? ui.msg + ' ' + t : t; ui.msgT = Date.now(); }
 // Warehouses and markets are earned, in that order. A warehouse opens the first time a smelter
 // or assembler is held up because the belt already carries its limit of what it makes; a market
@@ -545,14 +547,16 @@ function beltStep() {
       else { if (!SIM && m.type !== 'mine') S.limHit = true; break; }
     }
   }
-  if (SIM) return;
+  if (SIM && !SIM_MKT) return;
+  const mine = (l, c) => l === SIM_MKT.l && c === (SIM_MKT.c + SIM_MKT.i) % C;   // is this the item being asked about
   // Warehouses and markets act last, on the belt as every machine has left it this step.
+  // In a warehouse's look-ahead only markets act, and only on the item being asked about.
   for (let si = 0; si < S.slots.length; si++) {
-    const m = S.slots[si].m; if (!m || !passive(m)) continue;
+    const m = S.slots[si].m; if (!m || !passive(m) || (SIM && m.type !== 'market')) continue;
     const c = si * K, X = m.recipe;
     if (m.type === 'market') {
       for (let l = 0; l < L.length; l++) {
-        if (L[l][c] === X && m.prog >= 1 && !wouldUse(c, X, l)) { L[l][c] = null; m.prog = 0; m.sold = (m.sold || 0) + 1; S.credits += price(X); tally('used', X); }
+        if (L[l][c] === X && m.prog >= 1 && (SIM ? mine(l, c) : !wouldUse(c, X, l))) { L[l][c] = null; m.prog = 0; m.sold = (m.sold || 0) + 1; S.credits += price(X); tally('used', X); }
       }
       continue;
     }
@@ -560,14 +564,15 @@ function beltStep() {
     for (let l = 0; l < L.length; l++) {
       if (L[l][c] !== X) continue;
       held = true;
-      if (m.stock < storeCap(m) && !wouldUse(c, X, l)) { L[l][c] = null; m.stock++; tally('used', X); }
+      if (m.stock < storeCap(m) && !wouldUse(c, X, l, true)) { L[l][c] = null; m.stock++; tally('used', X); }
     }
     const gap = L.find(b => !b[c]);
     if (!held && gap && m.stock > 0 && wouldStarve(c, X)) { gap[c] = X; m.stock--; tally('made', X); }
   }
 }
 // Warehouse and market decisions come from running a copy of the factory ahead for one lap of
-// the belt, with warehouses and markets standing still.
+// the belt, with warehouses and markets standing still (except that a warehouse asking runs the
+// markets too, so it leaves items a market would sell).
 //   wouldUse:   is the item X now in belt cell c (of lane l) taken by a machine or the depot before it
 //               comes all the way back round? If not, a warehouse takes it in, or a market
 //               sells it.
@@ -575,23 +580,27 @@ function beltStep() {
 //               moment an item released now could already have reached it? (The depot counts
 //               as always waiting for the order's item.) If so, the warehouse releases one.
 const wantsX = (m, X) => inCap(m, X) > 0;
-function lookAhead(c, X, eachStep) {
+function lookAhead(c, X, eachStep, track = null) {
   const real = S, C = real.belt.length;
   S = { slots: JSON.parse(JSON.stringify(real.slots)), belt: real.belt.slice(), belt2: real.belt2 && real.belt2.slice(), belt3: real.belt3 && real.belt3.slice(), order: { ...real.order }, qlvl: real.qlvl, credits: 0, scrapped: 1,
     stats: { acc: 0, made: {}, used: {}, hist: [] } };
-  SIM = true;
+  SIM = true; SIM_MKT = track;
   try {
     for (let i = 1; i < C; i++) {
+      if (track) track.i = i;
       for (const sl of S.slots) tickMachine(sl, BELT_DT);
       beltStep();
       if (eachStep(i, C)) return true;
     }
-  } finally { S = real; SIM = false; }
+  } finally { S = real; SIM = false; SIM_MKT = null; }
   return false;
 }
-function wouldUse(c, X, l = 0) {
-  if (S.order.item !== X && !S.slots.some(sl => wantsX(sl.m, X))) return false;
-  return lookAhead(c, X, (i, C) => lanes()[l][(c + i) % C] !== X);
+// With markets set (a warehouse asking), a market that would sell the item counts as using it, so
+// a warehouse lets surplus go on to be sold and stores only what the markets cannot keep up with.
+function wouldUse(c, X, l = 0, markets = false) {
+  const mkt = markets && S.slots.some(sl => sl.m && sl.m.type === 'market' && sl.m.recipe === X);
+  if (!mkt && S.order.item !== X && !S.slots.some(sl => wantsX(sl.m, X))) return false;
+  return lookAhead(c, X, (i, C) => lanes()[l][(c + i) % C] !== X, mkt ? { l, c, i: 0 } : null);
 }
 function wouldStarve(c, X) {
   if (S.order.item === X) return true;
