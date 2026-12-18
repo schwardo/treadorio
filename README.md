@@ -13,6 +13,8 @@ Treadorio is a factory game you play while walking on a treadmill. You walk roun
 - **The belt.** The belt carries only so many of each item, and a full belt jams. Warehouses store surpluses and markets sell them. The depot sells a longer loop, a higher belt limit and a second lane.
 - **Power.** Machines burn coal unless they're wired to power from coal plants, solar panels, windmills and batteries. You can lay at most 4 wires in a row, and a power building on a plot starts a new run.
 
+It plays with a keyboard or, on a touchscreen such as an iPad, with a row of on-screen buttons. While you walk it keeps the screen awake.
+
 The full rules are at [treador.io/rules](https://treador.io/rules/).
 
 ## Saving

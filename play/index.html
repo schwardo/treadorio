@@ -57,6 +57,15 @@ h2{margin:0 0 2px;font:22px/1.1 var(--display);letter-spacing:.04em;text-wrap:ba
 footer{display:flex;flex-wrap:wrap;gap:4px 22px;align-items:center;padding:6px 18px;font-size:15px;color:var(--dim);background:var(--floor)}
 footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joint);border-radius:3px;padding:0 6px}
 #view{margin-left:auto}
+/* The touch bar shows only where the main pointer is a finger; the key hints in the footer then go. */
+#touch{display:none;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 18px;background:var(--floor);border-top:1px solid var(--joint)}
+#touch button{min-width:56px;min-height:52px;padding:0 14px;font:600 20px var(--body);color:var(--ink);background:var(--floor2);border:2px solid var(--joint);border-radius:5px;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+#touch button:active{border-color:var(--haz)}
+#touch .grp{display:flex;align-items:center;gap:6px}
+#touch small{font-size:15px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em;margin-right:2px}
+#touch .big{min-width:120px;font:24px var(--display);letter-spacing:.06em;color:var(--bad);border-color:var(--bad)}
+#touch .big.go{color:#1d1f21;background:var(--ok);border-color:var(--ok)}
+@media (pointer:coarse){#touch{display:flex}footer>span{display:none}footer button{min-height:44px;font-size:17px!important;padding:0 14px!important}}
 #view,#statsBtn,#techBtn,#powerBtn,#ideasBtn,#moveBtn,#reset{font:15px var(--body);color:var(--dim);background:none;border:1px solid var(--joint);border-radius:3px;padding:2px 10px;cursor:pointer}
 #reset:hover,#reset:focus-visible{color:var(--ink);border-color:var(--bad);outline:none}
 #view:hover,#view:focus-visible,#statsBtn:hover,#statsBtn:focus-visible,#techBtn:hover,#techBtn:focus-visible,#powerBtn:hover,#powerBtn:focus-visible,#ideasBtn:hover,#ideasBtn:focus-visible,#moveBtn:hover,#moveBtn:focus-visible{color:var(--ink);border-color:var(--haz);outline:none}
@@ -139,6 +148,15 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
     <ol id="todoList"></ol>
   </div>
 </section>
+<div id="touch">
+  <button type="button" id="tWalk" class="big go" data-key=" ">Walk</button>
+  <span class="grp"><button type="button" data-key="ArrowLeft" aria-label="Walk against the belt">&larr;</button><button type="button" data-key="ArrowRight" aria-label="Walk with the belt">&rarr;</button></span>
+  <span class="grp"><small>Pace</small><button type="button" data-key="-" aria-label="Slower">&minus;</button><button type="button" data-key="=" aria-label="Faster">+</button></span>
+  <span class="grp"><small>Incline</small><button type="button" data-key="[" aria-label="Lower incline">&minus;</button><button type="button" data-key="]" aria-label="Higher incline">+</button></span>
+  <button type="button" data-key="Escape">Back</button>
+  <span class="grp"><small>Wire</small><button type="button" data-key="l">Lay ahead</button><button type="button" data-key="c">Connect</button></span>
+  <span class="grp"><button type="button" data-key="b">Buildings</button><button type="button" data-key="ArrowUp" aria-label="Previous building">&uarr;</button><button type="button" data-key="ArrowDown" aria-label="Next building">&darr;</button></span>
+</div>
 <footer>
   <span><kbd>Space</kbd> start or stop walking</span>
   <span><kbd>&rarr;</kbd> walk with the belt <kbd>&larr;</kbd> walk against it</span>
@@ -1119,9 +1137,9 @@ function draw() {
   ctx.fillStyle = css.haz; ctx.fillRect(cx - barW / 2, 40, barW * Math.min(1, o.have / o.need), 8);
   if (ui.paused) {
     ctx.font = `${big}px ${css.display}`;
-    const tw = Math.min(g.w * 0.9, ctx.measureText('STOPPED. PRESS SPACE TO WALK.').width + 40);
+    const tw = Math.min(g.w * 0.9, ctx.measureText(STOP_MSG.toUpperCase()).width + 40);
     ctx.fillStyle = 'rgba(21,24,27,.88)'; ctx.fillRect(cx - tw / 2, g.h / 2 - big, tw, big * 2);
-    ctx.fillStyle = css.bad; ctx.fillText('STOPPED. PRESS SPACE TO WALK.', cx, g.h / 2 + 1, tw - 20);
+    ctx.fillStyle = css.bad; ctx.fillText(STOP_MSG.toUpperCase(), cx, g.h / 2 + 1, tw - 20);
   }
 }
 
@@ -1243,7 +1261,7 @@ function drawFP() {
   ctx.fillStyle = css.haz; ctx.fillRect(cx - bw / 2, big * 1.7, bw * Math.min(1, o.have / o.need), 10);
   if (ui.paused) {
     ctx.fillStyle = css.bad; ctx.font = `${big}px ${css.display}`;
-    ctx.fillText('STOPPED. PRESS SPACE TO WALK.', cx, hor + (h - hor) * 0.55, w * 0.9);
+    ctx.fillText(STOP_MSG.toUpperCase(), cx, hor + (h - hor) * 0.55, w * 0.9);
   }
 }
 
@@ -1283,7 +1301,7 @@ function drawStats() {
   });
   const o = S.order;
   text(`Order ${o.idx + 1}: ${o.have} of ${o.need} ${pl(o.item)}`, pad, h - 34, body, css.ink);
-  if (ui.paused) text('Stopped. Press Space to walk.', pad, h - 12, strong, css.bad);
+  if (ui.paused) text(STOP_MSG, pad, h - 12, strong, css.bad);
 
   // made and used per minute, one small chart per item, all on the same scale
   const gx = pad + leftW + 26, gw = w - gx - pad;
@@ -1394,7 +1412,7 @@ function drawTech() {
   text('TECH TREE', pad, 24, head, css.ink);
   text(idx < ORDERS.length ? `Filling an order opens the next step. You are on order ${idx + 1} of the first ${ORDERS.length}. A number on an arrow is how many are needed.`
     : 'Everything is unlocked. Orders now repeat from gears up to generators, and grow each round. A number on an arrow is how many are needed.', pad, 48, body, css.dim, 'left', w - 2 * pad);
-  if (ui.paused) text('Stopped. Press Space to walk.', w - pad, 24, strong, css.bad, 'right');
+  if (ui.paused) text(STOP_MSG, w - pad, 24, strong, css.bad, 'right');
 
   // the scripted orders and what each one opens, five to a row
   const oy = 66, oh = 46, ow = (w - 2 * pad - 4 * gap) / 5, orows = Math.ceil(ORDERS.length / 5);
@@ -1510,7 +1528,7 @@ function drawPower() {
   }
   if (nets2.length > k) text(`${nets2.length - k} more wire${nets2.length - k === 1 ? '' : 's'} not shown`, pad, Math.min(y, bottom), small, css.dim);
   text('kW now, + making, - using; avg is about the last minute', pad, h - 34, small, css.dim, 'left', leftW);
-  if (ui.paused) text('Stopped. Press Space to walk.', pad, h - 12, strong, css.bad);
+  if (ui.paused) text(STOP_MSG, pad, h - 12, strong, css.bad);
 
   // over time
   const gx = pad + leftW + 70, gw = w - gx - pad, pst = pstats(), hist = pst.hist, n = hist.length;
@@ -1569,6 +1587,8 @@ function render() {
   put('sIncline', (S.incline || 0).toFixed(1) + '% <small>' + (pay ? `$${pay < 10 ? pay.toFixed(1) : Math.round(pay)} a min` : 'walking pays $0') + '</small>');
   put('sState', ui.paused ? 'STOPPED' : S.dir > 0 ? 'WALKING &rarr;' : '&larr; WALKING');
   $('sState').className = ui.paused ? 'stop' : 'walk';
+  put('tWalk', ui.paused ? 'Walk' : 'Stop'); awake();
+  if ($('tWalk').classList.contains('go') !== ui.paused) $('tWalk').classList.toggle('go', ui.paused);
   const mn = menu();
   put('hereTitle', mn.title + (ui.sub ? ' <small style="font:400 16px var(--body);color:var(--dim)">Esc to go back</small>' : ''));
   put('hereStatus', statusLine());
@@ -1868,6 +1888,19 @@ function moveLoad() {
 const isPage = () => S.view === 'stats' || S.view === 'tech' || S.view === 'power';
 function toggleView() { S.view = isPage() ? S.back || 'top' : S.view === 'fp' ? 'top' : 'fp'; save(); }
 function togglePage(pg) { if (S.view === pg) S.view = S.back || 'top'; else { if (!isPage()) S.back = S.view === 'fp' ? 'fp' : 'top'; S.view = pg; } save(); }
+// Keep the screen on while walking: a tablet otherwise dims and locks with no touch for a minute
+// or two. The browser drops the lock whenever the page is hidden, so it is asked for again on return.
+// awake() is called with every refresh of the stats, so it follows any change to ui.paused.
+let wake = null, waking = false;
+function awake() {
+  if (typeof navigator === 'undefined' || !navigator.wakeLock || waking || document.visibilityState !== 'visible') return;
+  if (!ui.paused && !wake) {
+    waking = true;
+    navigator.wakeLock.request('screen').then(l => { wake = l; l.addEventListener('release', () => { if (wake === l) wake = null; }); }, () => {}).finally(() => { waking = false; });
+  } else if (ui.paused && wake) { wake.release().catch(() => {}); wake = null; }
+}
+// On a touchscreen the prompt names the Walk button instead of the Space key.
+const STOP_MSG = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches ? 'Stopped. Tap Walk to start.' : 'Stopped. Press Space to walk.';
 function boot(saved) {
   S = saved && saved.v === 1 && Array.isArray(saved.slots) ? saved : load() || newGame();
   powerMigrate();
@@ -1882,6 +1915,18 @@ function boot(saved) {
     if (!$('move').hidden && typing) return;
     if (k === 'Tab') { moveToggle(false); ideasToggle(); e.preventDefault(); return; }
     if (typing) return;
+    if (act(k)) e.preventDefault();
+  });
+  // The touch bar: the same actions as the keys, for a tablet or a treadmill screen with no keyboard.
+  $('touch').addEventListener('click', e => {
+    const b = e.target.closest('[data-key]'); if (!b) return;
+    const k = b.dataset.key;
+    if (k === 'Escape' && !($('ideas').hidden && $('move').hidden)) { ideasToggle(false); moveToggle(false); }
+    else act(k);
+    b.blur();
+  });
+  // Every action a key (or a touch-bar button) can take. Returns false for a key that does nothing.
+  function act(k) {
     if (k === ' ') { ui.paused = !ui.paused; if (ui.paused) { save(); sessSave(); } else if (!sess) sessBegin(); }
     else if (k === 'ArrowRight' || k === 'd') S.dir = 1;
     else if (k === 'ArrowLeft' || k === 'a') S.dir = -1;
@@ -1907,9 +1952,9 @@ function boot(saved) {
     else if (k === 'c') connectHere();
     else if (k === 'v') toggleView();
     else if (k === 'p') togglePage('stats');
-    else return;
-    e.preventDefault();
-  });
+    else return false;
+    return true;
+  }
   $('opts').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { choose(+b.dataset.i); b.blur(); } });
   cv.addEventListener('mousemove', e => { const r = cv.getBoundingClientRect(); ui.mx = e.clientX - r.left; ui.my = e.clientY - r.top; });
   cv.addEventListener('mouseleave', () => { ui.mx = null; });
