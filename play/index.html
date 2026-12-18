@@ -634,9 +634,12 @@ function tickMachine(sl, dt) {
   }
   m.bad = m.state === 'starved' || m.state === 'nopower' ? m.bad + dt : 0;
 }
+// Walking against the belt is like walking up a down escalator: you cover AGAINST_BELT of the
+// ground you would walking with it. Miles walked and incline pay count your real walking either way.
+const AGAINST_BELT = 0.75, pace = dir => S.mph * 0.44704 * (dir > 0 ? 1 : AGAINST_BELT);   // m/s round the loop
 function advance(dt) {
   const d = S.mph * 0.44704 * dt;
-  S.pos = mod(S.pos + S.dir * d, loopLen());
+  S.pos = mod(S.pos + S.dir * pace(S.dir) * dt, loopLen());
   S.walked += d; ui.session += d; S.t += dt;
   S.payAcc = (S.payAcc || 0) + d * (S.incline || 0) / 100 * CLIMB_PAY;
   while (S.payAcc >= 1) { S.payAcc -= 1; S.credits++; }
@@ -679,20 +682,22 @@ function todos() {
     else if (crafts(m) && m.state === 'starved' && m.bad >= 30) { text = `${cap(TYPE[m.type])} for ${pl(m.recipe)} is starved of ${m.miss}.`; sev = 2; }
     if (!text) return;
     const fwd = mod((si * SPACING - S.pos) * S.dir, L), back = L - fwd;
-    out.push({ si, text, sev, fwd, back, d: Math.min(fwd, back) });
+    out.push({ si, text, sev, fwd, back });
   });
   for (const r of wireRuns().runs) if (r.length > WIRE_RUN) {
     const si = r[0], fwd = mod((si * SPACING - S.pos) * S.dir, L), back = L - fwd;
-    out.push({ si, sev: 2, fwd, back, d: Math.min(fwd, back),
+    out.push({ si, sev: 2, fwd, back,
       text: `${r.length} wires in a row from here carry no power: the most is ${WIRE_RUN}. Put a power building on a plot along them, or remove a wire.` });
   }
   if (S.scrapT != null && S.t - S.scrapT < JAM_SHOWN) {
     const cnt = {}; for (const b of lanes()) for (const it of b) if (it) cnt[it] = (cnt[it] || 0) + 1;
     const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0], si = Math.max(0, S.slots.findIndex(sl => sl.m && sl.m.type === 'hq'));
     const fwd = mod((si * SPACING - S.pos) * S.dir, L), back = L - fwd, n = S.scrapRun;
-    out.push({ si, sev: 2, fwd, back, d: Math.min(fwd, back),
+    out.push({ si, sev: 2, fwd, back,
       text: `Belt is jammed. The depot has scrapped ${n} item${n === 1 ? '' : 's'}${top ? `; the belt is mostly ${pl(top)}` : ''}. Store or sell the surplus.` });
   }
+  // seconds to reach each one walking on, or turned round (slower against the belt)
+  for (const t of out) { t.tf = t.fwd / pace(S.dir); t.tb = t.back / pace(-S.dir); t.d = Math.min(t.tf, t.tb); }
   return out.sort((a, b) => a.d - b.d);
 }
 
@@ -1604,7 +1609,7 @@ function drawPower() {
 /* ---------- page ---------- */
 const $ = id => document.getElementById(id), last = {};
 function put(id, html) { if (last[id] !== html) { last[id] = html; $(id).innerHTML = html; } }
-function eta(m) { const s = Math.round(m / (S.mph * 0.44704)); return s >= 60 ? `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s` : `${s} s`; }
+function eta(sec) { const s = Math.round(sec); return s >= 60 ? `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s` : `${s} s`; }
 function render() {
   const s = sel(); if (s !== ui.lastSel) { ui.lastSel = s; ui.sub = null; }
   put('sCredits', '$' + S.credits);
@@ -1648,7 +1653,7 @@ function render() {
   put('sideTitle', 'Next fixes');
   const tip = advise(), list = todos().slice(0, tip ? 3 : 4);
   let html = tip ? `<li class="tip"><span>${tip}</span></li>` : '';
-  html += list.map(t => `<li class="s${t.sev}"><span class="eta">${t.fwd <= t.back ? eta(t.fwd) + ' ahead' : eta(t.back) + ' behind'}</span><span>${t.text}</span></li>`).join('');
+  html += list.map(t => `<li class="s${t.sev}"><span class="eta">${t.tf <= t.tb ? eta(t.tf) + ' ahead' : eta(t.tb) + ' behind'}</span><span>${t.text}</span></li>`).join('');
   if (!html) html = '<li class="fine"><span>Everything is running. Upgrade a machine or extend the loop at the depot.</span></li>';
   put('todoList', html);
   put('toast', Date.now() - ui.msgT < 6000 ? ui.msg : '');
