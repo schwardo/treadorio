@@ -112,7 +112,7 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
     </div>
     <details id="moveBox" open>
     <summary>Move this factory to another copy of the page</summary>
-    <p>1. In the copy you are leaving, copy this text. It holds the factory, and any ideas and sessions kept only in that browser.</p>
+    <p>1. In the copy you are leaving, copy this text. It holds the factory, and any to-do list and sessions kept only in that browser.</p>
     <textarea id="moveOut" readonly aria-label="This factory as text"></textarea>
     <button id="moveCopy" type="button">Copy it</button>
     <p>2. In the copy you are moving to, paste it here and load it. That replaces the factory there.</p>
@@ -122,8 +122,8 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
     </details>
   </div>
   <div id="ideas" hidden>
-    <h2>Ideas for after the walk</h2>
-    <input id="ideaText" type="text" maxlength="300" autocomplete="off" placeholder="One sentence, then Enter" aria-label="New idea">
+    <h2>To do on your track</h2>
+    <input id="ideaText" type="text" maxlength="300" autocomplete="off" placeholder="Something to fix or build next time round, then Enter" aria-label="New to-do item">
     <p id="ideaNote">Enter saves it. Esc or Tab closes this.</p>
     <ul id="ideaList"></ul>
   </div>
@@ -152,12 +152,12 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
   <span><kbd>E</kbd> power</span>
   <span><kbd>L</kbd> wire ahead <kbd>C</kbd> connect here</span>
   <span><kbd>B</kbd> buildings, then <kbd>&uarr;</kbd> <kbd>&darr;</kbd></span>
-  <span><kbd>Tab</kbd> jot an idea</span>
+  <span><kbd>Tab</kbd> to-do list</span>
   <button id="view" type="button">Switch view</button>
   <button id="statsBtn" type="button">Production charts</button>
   <button id="techBtn" type="button">Tech tree</button>
   <button id="powerBtn" type="button">Power</button>
-  <button id="ideasBtn" type="button">Ideas</button>
+  <button id="ideasBtn" type="button">To do</button>
   <button id="moveBtn" type="button">Move factory</button>
   <button id="reset" type="button">New factory</button>
 </footer>
@@ -1554,7 +1554,7 @@ function renderIdeas() {
     label.append(box, span); li.append(label, del); ul.append(li);
   }
   const open = ideas.filter(i => !i.done).length;
-  $('ideasBtn').textContent = open ? `Ideas (${open})` : 'Ideas';
+  $('ideasBtn').textContent = open ? `To do (${open})` : 'To do';
   $('ideaNote').textContent = (ideaNote || 'Enter saves it. Esc or Tab closes this.') + ' ' + sessNote;
 }
 function ideaFail() { ideaNote = 'That did not save. Check the connection and try again.'; renderIdeas(); }
@@ -1583,7 +1583,7 @@ async function ideasInit() {
     e.target.value = ''; ideasToggle(false);
   });
   $('ideasBtn').addEventListener('click', () => ideasToggle());
-  if (ONLINE) { ideaNote = ''; sessNote = 'Ideas and the session log are saved with your save code.'; renderIdeas(); return; }
+  if (ONLINE) { ideaNote = ''; sessNote = 'The to-do list and the session log are saved with your save code.'; renderIdeas(); return; }
   // The viewer may attach window.claude after this script starts, and use() can take a while to answer.
   let db = null, why = 'this copy of the page has no saved-data service';
   ideaNote = 'Saved in this browser for now; looking for the saved list.'; renderIdeas();
@@ -1600,7 +1600,7 @@ async function ideasInit() {
   db.collection('ideas').onSnapshot(snap => {
     ideas = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.at || 0) - (b.at || 0));
     ideaNote = ''; renderIdeas();
-  }, () => { ideaDb = null; ideaNote = 'The saved list cannot be reached. New ideas stay in this browser for now.'; renderIdeas(); });
+  }, () => { ideaDb = null; ideaNote = 'The saved list cannot be reached. New items stay in this browser for now.'; renderIdeas(); });
 }
 /* ---------- session log ---------- */
 // One record per walking session, plus the factory as it stands, written to the artifact's
