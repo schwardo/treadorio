@@ -288,16 +288,49 @@ function inCap(m, it) {
 }
 // How many it needs before it can go on.
 const needOf = (m, X) => X === 'coal' && (m.type === 'plant' || burnsCoal(m)) ? 1 : RECIPES[m.recipe] && RECIPES[m.recipe].in[X] || 0;
+// At most WIRE_RUN wires in a row. A plot with a power building (plant, solar panel, windmill or
+// battery) on it ends one run and starts the next, so it can bridge a full run on either side. A
+// run that is too long (a power building was demolished, or a loop extension added a wire) carries
+// no power until it is shortened.
+const WIRE_RUN = 4;
+const bridges = p => isGen(S.slots[p].m);
+// The run each wire (by the plot it starts from) belongs to, and the plots each run covers.
+function wireRuns() {
+  const N = S.slots.length, run = Array(N).fill(-1), runs = [];
+  for (let i = 0; i < N; i++) {
+    if (!S.slots[i].w || run[i] >= 0) continue;
+    let s = i, k = 0;
+    while (k < N && S.slots[mod(s - 1, N)].w && !bridges(s)) { s = mod(s - 1, N); k++; }
+    const r = []; let j = s;
+    do { run[j] = runs.length; r.push(j); j = (j + 1) % N; } while (S.slots[j].w && !bridges(j) && run[j] < 0);
+    runs.push(r);
+  }
+  return { run, runs };
+}
+// Wires in runs longer than WIRE_RUN.
+function deadWires() {
+  const { runs } = wireRuns(), dead = new Set();
+  for (const r of runs) if (r.length > WIRE_RUN) r.forEach(a => dead.add(a));
+  return dead;
+}
+// How long the run through wire a would be if it were laid.
+function runIfLaid(a) {
+  const was = S.slots[a].w; S.slots[a].w = true;
+  const { run, runs } = wireRuns(), n = runs[run[a]].length;
+  S.slots[a].w = was; return n;
+}
+const wireLock = a => S.slots[a].w || runIfLaid(a) <= WIRE_RUN ? null
+  : `At most ${WIRE_RUN} wires in a row. Put a power building on a plot along it to start a new run`;
 // Networks: the plots each wire joins. Returns a network number for every plot.
 function nets() {
-  const N = S.slots.length, net = Array(N).fill(-1); let nn = 0;
+  const N = S.slots.length, net = Array(N).fill(-1), dead = deadWires(), live = a => S.slots[a].w && !dead.has(a); let nn = 0;
   for (let i = 0; i < N; i++) {
     if (net[i] >= 0) continue;
     const q = [i]; net[i] = nn;
     while (q.length) {
       const a = q.pop(), b = (a + 1) % N, c = mod(a - 1, N);
-      if (S.slots[a].w && net[b] < 0) { net[b] = nn; q.push(b); }
-      if (S.slots[c].w && net[c] < 0) { net[c] = nn; q.push(c); }
+      if (live(a) && net[b] < 0) { net[b] = nn; q.push(b); }
+      if (live(c) && net[c] < 0) { net[c] = nn; q.push(c); }
     }
     nn++;
   }
@@ -385,6 +418,7 @@ function wireAhead() {
   const si = sel(), N = S.slots.length, a = S.dir > 0 ? si : mod(si - 1, N), b = S.dir > 0 ? (si + 1) % N : a;
   const sl = S.slots[a];
   if (sl.w) { sl.w = false; flash(`Wire to plot ${b + 1} removed.`); }
+  else if (wireLock(a)) { flash(wireLock(a) + '.'); return; }
   else if (S.credits < WIRE_COST) { flash(`A wire costs $${WIRE_COST}. You have $${S.credits}.`); return; }
   else { S.credits -= WIRE_COST; sl.w = true; flash(`Wire laid to plot ${b + 1}.`); }
   save();
@@ -619,6 +653,11 @@ function todos() {
     const fwd = mod((si * SPACING - S.pos) * S.dir, L), back = L - fwd;
     out.push({ si, text, sev, fwd, back, d: Math.min(fwd, back) });
   });
+  for (const r of wireRuns().runs) if (r.length > WIRE_RUN) {
+    const si = r[0], fwd = mod((si * SPACING - S.pos) * S.dir, L), back = L - fwd;
+    out.push({ si, sev: 2, fwd, back, d: Math.min(fwd, back),
+      text: `${r.length} wires in a row from here carry no power: the most is ${WIRE_RUN}. Put a power building on a plot along them, or remove a wire.` });
+  }
   if (S.scrapT != null && S.t - S.scrapT < JAM_SHOWN) {
     const cnt = {}; for (const b of lanes()) for (const it of b) if (it) cnt[it] = (cnt[it] || 0) + 1;
     const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0], si = Math.max(0, S.slots.findIndex(sl => sl.m && sl.m.type === 'hq'));
@@ -653,18 +692,28 @@ function extend() {
     if (j === 3 && k % 2 === 0) { plot.terrain = 'cuore'; plot.amount = 100; }
     if (j === 2 && k % 2 === 1 && S.order.idx >= unlockOf('stone')) { plot.terrain = 'stone'; plot.amount = 120; }
     S.slots.splice(best + 1, 0, plot);
+    if (plot.w && wireRuns().runs.some(r => r.length > WIRE_RUN && r.includes(best + 1))) {
+      plot.w = false; flash(`The wire across plot ${best + 2} was not carried on: it would make more than ${WIRE_RUN} wires in a row.`);
+    }
     for (const b of lanes()) b.splice((best + 1) * K, 0, ...Array(K).fill(null));
     if (S.pos >= (best + 0.5) * SPACING) S.pos += SPACING;
   }
   const now = cv ? geom().k : 0;
   flash(now > fold ? 'Loop extended. The track folds into a tighter curve.' : now < fold ? 'Loop extended. The track opens out into one plain loop to make room.' : 'Loop extended. Four new plots, opened as gaps between buildings.');
 }
+// Would the wires through plot si make one run that is too long without a power building there?
+function overRun(si) {
+  const m = S.slots[si].m; S.slots[si].m = null;
+  const { run, runs } = wireRuns(), a = S.slots[si].w ? si : mod(si - 1, S.slots.length);
+  const over = S.slots[a].w && runs[run[a]].length > WIRE_RUN;
+  S.slots[si].m = m; return over;
+}
 function menu() {
   const si = sel(), sl = S.slots[si], m = sl.m;
   if (ui.sub === 'demo' && m && m.type !== 'hq') {
     const refund = Math.round(COST[m.type] / 2);
     return { title: `Demolish this ${TYPE[m.type]}?`, opts: [
-      opt(`Yes, demolish it <small>Refund $${refund}</small>`, 0, () => { S.credits += refund; sl.m = null; }),
+      opt(`Yes, demolish it <small>Refund $${refund}${isGen(m) && overRun(si) ? `. The wires either side join into a run over ${WIRE_RUN}, which carries no power` : ''}</small>`, 0, () => { S.credits += refund; sl.m = null; }),
       opt('No, keep it', 0, () => {}) ] };
   }
   if (ui.sub === 'asm' && (!m || m.type === 'assembler') && !(sl.terrain && !m)) {
@@ -730,7 +779,7 @@ function menu() {
 function powerOpts(si) {
   const N = S.slots.length, sl = S.slots[si], m = sl.m;
   const wire = (a, b) => S.slots[a].w ? opt(`Remove the wire to plot ${b + 1}`, 0, () => { S.slots[a].w = false; })
-    : opt(`Lay a wire to plot ${b + 1} <small>${b === (si + 1) % N ? 'The next plot round the loop' : 'The plot before this one'}</small>`, WIRE_COST, () => { S.slots[a].w = true; });
+    : opt(`Lay a wire to plot ${b + 1} <small>${b === (si + 1) % N ? 'The next plot round the loop' : 'The plot before this one'}</small>`, WIRE_COST, () => { S.slots[a].w = true; }, wireLock(a));
   const wires = [wire(si, (si + 1) % N), wire(mod(si - 1, N), mod(si - 1, N))];
   if (!m && !sl.terrain) return paged([
     opt(`Coal power plant <small>Burns coal for up to ${PLANT_KW} kW</small>`, COST.plant, () => { sl.m = mk('plant'); }, powerLock('plant')),
@@ -1006,13 +1055,16 @@ function draw() {
     for (let i = 0; i < C; i++) if (b[i]) { const p = at(g, (i + phase) / C); drawItem(b[i], p.x + p.nx * off, p.y + p.ny * off, r); }
   });
   // wires, just outside the belt, from plot to plot
-  ctx.strokeStyle = WIRE_C; ctx.lineWidth = 2.5;
+  ctx.lineWidth = 2.5;
+  const deadW = deadWires();
   S.slots.forEach((sl, si) => {
     if (!sl.w) return;
+    ctx.strokeStyle = deadW.has(si) ? css.bad : WIRE_C; ctx.setLineDash(deadW.has(si) ? [6, 5] : []);
     ctx.beginPath();
     for (let k = 0; k <= 12; k++) { const q = at(g, (si + k / 12) / N), o = bw / 2 + 4; ctx[k ? 'lineTo' : 'moveTo'](q.x + q.nx * o, q.y + q.ny * o); }
     ctx.stroke();
   });
+  ctx.setLineDash([]);
   // plots
   S.slots.forEach((sl, si) => {
     const p = plots[si], x = p.bx, y = p.by, m = sl.m;
