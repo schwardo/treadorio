@@ -192,8 +192,8 @@ const passive = m => m.type === 'store' || m.type === 'market';   // stands besi
 const ITEMS = {
   ore:     { name: 'iron ore',     c: '#7c95b4', shape: 'circle',  value: 0 },
   coal:    { name: 'coal',         c: '#2e3237', shape: 'circle',  value: 0, edge: '#b8bec6' },   // dark, so it gets a light rim to show on the belt
-  cuore:   { name: 'copper ore',   c: '#c8703a', shape: 'circle',  value: 0, unlock: 2 },
-  stone:   { name: 'stone',        c: '#b9ae98', shape: 'circle',  value: 0, unlock: 5 },
+  cuore:   { name: 'copper ore',   c: '#c8703a', shape: 'circle',  value: 0, unlock: 1 },
+  stone:   { name: 'stone',        c: '#b9ae98', shape: 'circle',  value: 0, unlock: 4 },
   plate:   { name: 'iron plate',   c: '#dde7f2', shape: 'square',  value: 2 },
   cuplate: { name: 'copper plate', c: '#f5a96a', shape: 'square',  value: 2 },
   brick:   { name: 'brick',        c: '#c4573b', shape: 'bar',     value: 2 },
@@ -208,18 +208,19 @@ const ITEMS = {
 };
 const RECIPES = {
   plate:   { in: { ore: 1 },             n: 1, time: 6,  by: 'smelter',   unlock: 0 },
-  cuplate: { in: { cuore: 1 },           n: 1, time: 6,  by: 'smelter',   unlock: 2 },
-  brick:   { in: { stone: 1 },           n: 1, time: 6,  by: 'smelter',   unlock: 5 },
-  gear:    { in: { plate: 2 },           n: 1, time: 8,  by: 'assembler', unlock: 1 },
-  wire:    { in: { cuplate: 1 },         n: 2, time: 4,  by: 'assembler', unlock: 2 },
-  steel:   { in: { plate: 2 },           n: 1, time: 10, by: 'mill',      unlock: 6 },
-  circuit: { in: { plate: 1, wire: 2 },  n: 1, time: 10, by: 'assembler', unlock: 3 },
-  motor:   { in: { gear: 1, circuit: 1 },n: 1, time: 16, by: 'assembler', unlock: 4 },
-  furnace: { in: { brick: 4, steel: 1 }, n: 1, time: 14, by: 'assembler', unlock: 7 },
-  engine:  { in: { motor: 1, steel: 2 }, n: 1, time: 20, by: 'assembler', unlock: 8 },
-  generator: { in: { engine: 1, furnace: 1 }, n: 1, time: 24, by: 'assembler', unlock: 9 },
+  cuplate: { in: { cuore: 1 },           n: 1, time: 6,  by: 'smelter',   unlock: 1 },
+  brick:   { in: { stone: 1 },           n: 1, time: 6,  by: 'smelter',   unlock: 4 },
+  gear:    { in: { plate: 2 },           n: 1, time: 8,  by: 'assembler', unlock: 0 },
+  wire:    { in: { cuplate: 1 },         n: 2, time: 4,  by: 'assembler', unlock: 1 },
+  steel:   { in: { plate: 2 },           n: 1, time: 10, by: 'mill',      unlock: 5 },
+  circuit: { in: { plate: 1, wire: 2 },  n: 1, time: 10, by: 'assembler', unlock: 2 },
+  motor:   { in: { gear: 1, circuit: 1 },n: 1, time: 16, by: 'assembler', unlock: 3 },
+  furnace: { in: { brick: 4, steel: 1 }, n: 1, time: 14, by: 'assembler', unlock: 6 },
+  engine:  { in: { motor: 1, steel: 2 }, n: 1, time: 20, by: 'assembler', unlock: 7 },
+  generator: { in: { engine: 1, furnace: 1 }, n: 1, time: 24, by: 'assembler', unlock: 8 },
 };
 // An item is open once you have reached order number (unlock + 1), i.e. filled `unlock` orders.
+// Each one opens an order ahead of its first order, so there is time to build for it.
 const unlockOf = i => RECIPES[i] ? RECIPES[i].unlock : ITEMS[i].unlock || 0;
 const ORDERS = [
   { item: 'plate', need: 20, reward: 80 },
@@ -1353,7 +1354,7 @@ function drawTech() {
     text(done ? 'filled' : cur ? `${S.order.have} / ${o.need}` : '', x + ow - 8, y + 15, small, done ? css.ok : css.haz, 'right');
     const opens = Object.keys(ITEMS).filter(r => RECIPES[r] && unlockOf(r) === i + 1).map(pl);
     for (const t in POWER_UNLOCK) if (POWER_UNLOCK[t] === i + 1) opens.push(plural(t, 2));
-    if (i === 0) opens.push('assemblers'); if (unlockOf('steel') === i + 1) opens.push('steel mills'); if (i === ORDERS.length - 1) opens.push('endless orders');
+    if (unlockOf('gear') === i + 1) opens.push('assemblers'); if (unlockOf('steel') === i + 1) opens.push('steel mills'); if (i === ORDERS.length - 1) opens.push('endless orders');
     text('Opens ' + opens.join(', '), x + 10, y + 33, small, css.dim, 'left', ow - 18);
   });
 
@@ -1388,7 +1389,7 @@ function drawTech() {
   // buildings
   const u = unl(), madeBy = b => Object.keys(RECIPES).filter(r => RECIPES[r].by === b), openOf = b => `${madeBy(b).filter(open).length} of ${madeBy(b).length} products open`;
   const B = [['Mine', COST.mine, true, 'On an ore or stone deposit'], ['Smelter', COST.smelter, true, openOf('smelter')],
-    ['Assembler', COST.assembler, idx >= 1, openOf('assembler'), 'After order 1', idx === 0],
+    ['Assembler', COST.assembler, open('gear'), openOf('assembler'), `After order ${unlockOf('gear')}`, idx + 1 === unlockOf('gear')],
     ['Steel mill', COST.mill, open('steel'), '2 iron plates make a steel bar', `After order ${unlockOf('steel')}`, idx + 1 === unlockOf('steel')],
     ['Warehouse', COST.store, u.store, `Stores one item, ${STORE_PER_LEVEL} a level`, 'When the belt limit holds up a smelter or assembler', true],
     ['Market', COST.market, u.market, 'Sells one item at half value', `${u.store ? 'When' : 'After warehouses, when'} the depot has scrapped ${MARKET_SCRAP} items (now ${S.scrapped || 0})`, u.store],
