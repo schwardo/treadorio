@@ -1,0 +1,43 @@
+/* The pages around the game: same factory floor, same hazard yellow and stencil type. */
+:root{
+  color-scheme:dark;
+  --floor:#30363b; --floor2:#3a4147; --joint:#4b545c;
+  --ink:#f3f0e4; --dim:#aeb7bd;
+  --lane:#2c7a59; --haz:#f4c531; --ok:#74d391;
+  --display:"Saira Stencil One","Arial Black",Impact,sans-serif;
+  --body:"Barlow Semi Condensed","Arial Narrow",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--floor);color:var(--ink);font:20px/1.5 var(--body);min-height:100vh;display:flex;flex-direction:column}
+a{color:var(--haz)}
+a:focus-visible{outline:3px solid var(--haz);outline-offset:3px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 28px;padding:10px 22px;background:var(--floor2);border-bottom:3px solid var(--haz)}
+header .brand{font:28px/1 var(--display);letter-spacing:.06em;color:var(--haz);text-decoration:none}
+header nav{display:flex;gap:22px;font-size:17px;text-transform:uppercase;letter-spacing:.08em}
+header nav a{color:var(--dim);text-decoration:none}
+header nav a:hover,header nav a[aria-current]{color:var(--ink)}
+main{flex:1;width:100%;max-width:820px;margin:0 auto;padding:34px 22px 48px}
+h1{font:44px/1.05 var(--display);letter-spacing:.04em;color:var(--haz);margin:0 0 18px}
+h2{font:26px/1.1 var(--display);letter-spacing:.04em;color:var(--ink);margin:38px 0 10px}
+.dim{color:var(--dim)}
+ul,ol{padding-left:1.3em}
+li{margin:4px 0}
+kbd{font:600 16px var(--body);background:var(--floor2);border:1px solid var(--joint);border-bottom-width:3px;border-radius:4px;padding:0 7px}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:0}
+dt{text-align:right;white-space:nowrap}
+dd{margin:0;color:var(--dim)}
+
+/* landing */
+.hero{text-align:center;padding-top:6vh}
+.hero h1{font-size:clamp(56px,12vw,112px);margin-bottom:6px}
+.tag{font-size:24px;color:var(--dim);margin:0 auto 34px;max-width:30em}
+/* the painted pedestrian lane, as a divider */
+.lane{height:22px;max-width:520px;margin:0 auto 40px;background:var(--lane);border-top:4px solid var(--haz);border-bottom:4px solid var(--haz)}
+.buttons{display:flex;flex-wrap:wrap;justify-content:center;gap:16px}
+.btn{display:inline-block;min-width:200px;padding:14px 26px;font:30px/1 var(--display);letter-spacing:.06em;text-decoration:none;text-align:center;border-radius:4px;border:3px solid var(--haz);color:var(--haz)}
+.btn.go{background:var(--haz);color:var(--floor)}
+.btn:hover{filter:brightness(1.12)}
+.note{font-size:17px;color:var(--dim);margin:22px auto 0;max-width:34em}
+@media (max-width:560px){h1{font-size:36px}dl{grid-template-columns:1fr}dt{text-align:left}}

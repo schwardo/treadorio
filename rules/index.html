@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rules · Treadorio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;600&family=Saira+Stencil+One&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="../">TREADORIO</a>
+  <nav><a href="./" aria-current="page">Rules</a><a href="../about/">About</a></nav>
+</header>
+<main>
+  <h1>Rules</h1>
+  <p>Treadorio is a factory game you play while walking on a treadmill. You walk round a loop beside a conveyor belt. Plots line the loop, and as you pass each one you can build on it. Your aim is to keep the factory filling orders.</p>
+
+  <h2>Walking</h2>
+  <ul>
+    <li>Press <kbd>Space</kbd> to start or stop walking. The game cannot see your treadmill, so set its pace with <kbd>-</kbd> and <kbd>=</kbd>, and its incline with <kbd>[</kbd> and <kbd>]</kbd>, to match.</li>
+    <li><kbd>&rarr;</kbd> walks with the belt and <kbd>&larr;</kbd> walks against it.</li>
+    <li>The plot you are passing is shown below the map. Keys <kbd>1</kbd> to <kbd>4</kbd> choose what to do there, and <kbd>Esc</kbd> goes back. If you miss a plot, you will be back round soon.</li>
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+    <li><b>Mines</b> stand on deposits of iron ore, copper ore, coal or stone. A deposit runs out, but you can prospect deeper. You can also dig for stone on an empty plot.</li>
+    <li><b>Smelters</b> turn ore into iron or copper plates, and stone into bricks. <b>Steel mills</b> turn iron plates into steel.</li>
+    <li><b>Assemblers</b> make gears, wire, circuits, motors, furnaces, engines and generators from what is on the belt.</li>
+    <li>Every machine takes what it needs off the belt and puts what it makes back on. Each building can be upgraded to make things faster, and demolished for half its cost back.</li>
+  </ul>
+
+  <h2>Orders and money</h2>
+  <ul>
+    <li>The <b>depot</b> takes the item the current order needs. Filling an order pays a bonus and opens the next item to make. Press <kbd>T</kbd> to see the tech tree of what each order opens.</li>
+    <li>Each item opens one order before you first have to deliver it, so you have time to build for it. After the first ten orders, the orders carry on and keep growing.</li>
+    <li>Money comes from orders, from markets, and from climbing. On an incline, every 20 cm you climb pays $1. Walking on the flat pays nothing.</li>
+    <li>The depot also sells upgrades: a longer loop with four more plots, a higher belt limit, and a second lane.</li>
+  </ul>
+
+  <h2>The belt</h2>
+  <ul>
+    <li>The belt carries only so many of each item. A machine waits while the belt already holds its limit of what it makes.</li>
+    <li>If the belt fills up completely, the depot scraps items to keep it moving.</li>
+    <li><b>Warehouses</b> unlock the first time the belt limit holds a machine up. Each one stores a surplus of one item and lets it back out when it is needed.</li>
+    <li><b>Markets</b> unlock after warehouses, once the depot has scrapped 50 items. Each one sells a surplus of one item at half its value.</li>
+  </ul>
+
+  <h2>Coal and power</h2>
+  <ul>
+    <li>Smelters, steel mills and assemblers burn coal from the belt. Connect one to a wire with <kbd>C</kbd> and it runs on power instead.</li>
+    <li>Power comes from coal power plants, solar panels (in daylight), windmills (when the wind blows) and batteries, which store what is spare. Press <kbd>E</kbd> for the power page.</li>
+    <li>Wires join neighbouring plots. Press <kbd>L</kbd> to lay one ahead of you. Everything joined by wires shares its power. If there is not enough, every machine on it slows down.</li>
+    <li>You can lay at most 4 wires in a row. A plot with a power plant, solar panel, windmill or battery starts a new run, so it can carry another 4 wires on either side.</li>
+  </ul>
+
+  <h2>Keys</h2>
+  <dl>
+    <dt><kbd>Space</kbd></dt><dd>Start or stop walking</dd>
+    <dt><kbd>&larr;</kbd> <kbd>&rarr;</kbd></dt><dd>Walk against or with the belt</dd>
+    <dt><kbd>1</kbd>&ndash;<kbd>4</kbd> <kbd>Esc</kbd></dt><dd>Choose at the plot you are passing, or go back</dd>
+    <dt><kbd>-</kbd> <kbd>=</kbd></dt><dd>Match your treadmill's speed</dd>
+    <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Match its incline</dd>
+    <dt><kbd>V</kbd></dt><dd>Switch between the map and the walking view</dd>
+    <dt><kbd>P</kbd> <kbd>T</kbd> <kbd>E</kbd></dt><dd>Production charts, tech tree, power</dd>
+    <dt><kbd>L</kbd> <kbd>C</kbd></dt><dd>Lay a wire ahead, connect the building here</dd>
+    <dt><kbd>B</kbd></dt><dd>List of buildings, then <kbd>&uarr;</kbd> <kbd>&darr;</kbd></dd>
+    <dt><kbd>Tab</kbd></dt><dd>A to-do list for things to fix next time round</dd>
+    <dt><kbd>F</kbd></dt><dd>Four times the speed, for testing at a desk</dd>
+  </dl>
+
+  <h2>Saving</h2>
+  <p>Your factory saves itself as you play. It is kept under a private link, shown under Save code in the game. Bookmark that link to carry on in another browser or on another device. Anyone who has the link can open and change your factory, so keep it to yourself.</p>
+
+  <p style="margin-top:40px"><a class="btn go" href="../play/">Play</a></p>
+</main>
+</body>
+</html>
