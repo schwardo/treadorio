@@ -734,26 +734,26 @@ function menu() {
       opt(`Yes, demolish it <small>Refund $${refund}${isGen(m) && overRun(si) ? `. The wires either side join into a run over ${WIRE_RUN}, which carries no power` : ''}</small>`, 0, () => { S.credits += refund; sl.m = null; }),
       opt('No, keep it', 0, () => {}) ] };
   }
-  if (ui.sub === 'asm' && (!m || m.type === 'assembler') && !(sl.terrain && !m)) {
+  if (ui.sub === 'asm' && (!m || m.type === 'assembler')) {
     return { title: m ? 'Change what this assembler makes' : 'Build an assembler that makes', opts:
       paged(Object.keys(RECIPES).filter(r => RECIPES[r].by === 'assembler').map(r => opt(cap(pl(r)), m ? 0 : COST.assembler,
         () => { if (m) setRecipe(m, r); else sl.m = mk('assembler', r); },
         lockNote(r) || (m && m.recipe === r ? 'Making these now' : null)))) };
   }
-  if (ui.sub === 'smelt' && (m ? m.type === 'smelter' : !sl.terrain)) {
+  if (ui.sub === 'smelt' && (!m || m.type === 'smelter')) {
     return { title: m ? 'Change what this smelter makes' : 'Build a smelter that makes', opts:
       Object.keys(RECIPES).filter(r => RECIPES[r].by === 'smelter').map(r => opt(cap(pl(r)), m ? 0 : COST.smelter,
         () => { if (m) setRecipe(m, r); else sl.m = mk('smelter', r); },
         lockNote(r) || (m && m.recipe === r ? 'Making these now' : null))) };
   }
-  if (ui.sub === 'more' && !m && !sl.terrain) {
-    return { title: `Plot ${si + 1}: empty, more to build`, opts: [
+  if (ui.sub === 'more' && !m) {
+    return { title: `Plot ${si + 1}: ${sl.terrain ? 'over the deposit' : 'empty'}, more to build`, opts: [
       { label: `Warehouse&hellip; <small>$${COST.store}, pick an item to store</small>`, cost: 0, sub: 'store', lock: unl().store ? null : 'Unlocks when a smelter or assembler is held up by the belt limit' },
       { label: `Market&hellip; <small>$${COST.market}, pick an item to sell</small>`, cost: 0, sub: 'market', lock: unl().market ? null : `Unlocks ${unl().store ? '' : 'after warehouses, '}when the depot has scrapped ${MARKET_SCRAP} items (${S.scrapped || 0} so far)` },
-      opt(`Dig for stone <small>Makes this plot a deposit of ${DIG_STONE} stone</small>`, DIG_COST, () => { sl.terrain = 'stone'; sl.amount = DIG_STONE; }, S.order.idx >= unlockOf('stone') ? null : `Unlocks at order ${unlockOf('stone') + 1}`),
+      opt(`Dig for stone <small>Makes this plot a deposit of ${DIG_STONE} stone</small>`, DIG_COST, () => { sl.terrain = 'stone'; sl.amount = DIG_STONE; }, sl.terrain ? 'This plot already has a deposit' : S.order.idx >= unlockOf('stone') ? null : `Unlocks at order ${unlockOf('stone') + 1}`),
       { label: 'Power&hellip; <small>Power plant, battery, solar, wind, wires</small>', cost: 0, sub: 'power' } ] };
   }
-  if ((ui.sub === 'store' || ui.sub === 'market') && (!m || m.type === ui.sub) && !(sl.terrain && !m)) {
+  if ((ui.sub === 'store' || ui.sub === 'market') && (!m || m.type === ui.sub)) {
     const kind = ui.sub, sells = kind === 'market';
     const all = Object.keys(ITEMS).filter(i => S.order.idx >= unlockOf(i) && (!sells || price(i) > 0));
     const opts = paged(all.map(i => opt(cap(pl(i)) + (sells ? ` <small>Sells for $${price(i)} each</small>` : ''), m ? 0 : COST[kind],
@@ -764,8 +764,13 @@ function menu() {
   if (ui.sub === 'power') return { title: `Plot ${si + 1}: power and wires`, opts: powerOpts(si) };
   const pw = { label: `Power&hellip; <small>${crafts(m) ? (m.on ? 'Runs on the wire' : 'Burns coal') : isGen(m) ? (m.on ? 'Feeds the wire' : 'Not connected') : 'Wires'}</small>`, cost: 0, sub: 'power' };
   if (!m) {
-    if (sl.terrain) return { title: `Plot ${si + 1}: ${ITEMS[sl.terrain].name} deposit`, opts: [opt('Build a mine', COST.mine, () => { sl.m = mk('mine'); }), pw] };
-    return { title: `Plot ${si + 1}: empty`, opts: [
+    // A deposit can take any building, not just a mine. Building over it leaves the deposit in
+    // the ground, untouched: demolish the building and the plot is a deposit again.
+    if (sl.terrain && ui.sub !== 'cover') return { title: `Plot ${si + 1}: ${ITEMS[sl.terrain].name} deposit`, opts: [
+      opt(`Build a mine <small>Digs ${sl.amount} ${ITEMS[sl.terrain].name}</small>`, COST.mine, () => { sl.m = mk('mine'); }),
+      { label: 'Build something else&hellip; <small>Over the deposit, which stays in the ground</small>', cost: 0, sub: 'cover' },
+      { label: 'Power&hellip; <small>Power plant, battery, solar, wind, wires</small>', cost: 0, sub: 'power' } ] };
+    return { title: sl.terrain ? `Plot ${si + 1}: build over the ${ITEMS[sl.terrain].name} deposit` : `Plot ${si + 1}: empty`, opts: [
       { label: `Smelter&hellip; <small>$${COST.smelter}, pick a product</small>`, cost: 0, sub: 'smelt' },
       { label: `Assembler&hellip; <small>$${COST.assembler}, pick a product</small>`, cost: 0, sub: 'asm', lock: lockNote('gear') },
       opt('Steel mill <small>Turns 2 iron plates into a steel bar</small>', COST.mill, () => { sl.m = mk('mill', 'steel'); }, lockNote('steel')),
@@ -799,7 +804,7 @@ function powerOpts(si) {
   const wire = (a, b) => S.slots[a].w ? opt(`Remove the wire to plot ${b + 1}`, 0, () => { S.slots[a].w = false; })
     : opt(`Lay a wire to plot ${b + 1} <small>${b === (si + 1) % N ? 'The next plot round the loop' : 'The plot before this one'}</small>`, WIRE_COST, () => { S.slots[a].w = true; }, wireLock(a));
   const wires = [wire(si, (si + 1) % N), wire(mod(si - 1, N), mod(si - 1, N))];
-  if (!m && !sl.terrain) return paged([
+  if (!m) return paged([
     opt(`Coal power plant <small>Burns coal for up to ${PLANT_KW} kW</small>`, COST.plant, () => { sl.m = mk('plant'); }, powerLock('plant')),
     opt(`Battery <small>Stores ${BAT_KJ} kJ</small>`, COST.battery, () => { sl.m = mk('battery'); }, powerLock('battery')),
     opt(`Solar panel <small>Up to ${SOLAR_KW} kW in daylight</small>`, COST.solar, () => { sl.m = mk('solar'); }, powerLock('solar')),
@@ -824,7 +829,8 @@ function choose(i) {
   if (S.credits < o.cost) { flash(`That costs $${o.cost}. You have $${S.credits}. Keep walking.`); return; }
   S.credits -= o.cost; o.run(); if (!o.stay) ui.sub = null; save();
 }
-function statusLine() { const si = sel(); return statusOf(si) + wireNote(si); }
+function statusLine() { const si = sel(); return statusOf(si) + coverNote(si) + wireNote(si); }
+function coverNote(si) { const sl = S.slots[si]; return sl.m && sl.terrain && sl.m.type !== 'mine' ? ` Built over ${sl.amount} ${ITEMS[sl.terrain].name}; demolish it to mine there.` : ''; }
 function statusOf(si) {
   const sl = S.slots[si], m = sl.m, kw = v => Math.round(v || 0);
   if (!m) return sl.terrain ? `${sl.amount} ${ITEMS[sl.terrain].name} in the ground.` : 'Nothing built here.';
