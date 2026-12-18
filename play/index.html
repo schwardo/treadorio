@@ -465,7 +465,7 @@ function flash(t) { if (SIM) return; ui.msg = Date.now() - ui.msgT < 2500 && ui.
 // opens once warehouses are open and the depot has scrapped MARKET_SCRAP items in all to keep
 // the belt from jamming (S.scrapped; S.scrapBy splits it by item for the chart). A factory saved
 // before this rule keeps whatever it had already built.
-const MARKET_SCRAP = 50;
+const MARKET_SCRAP = 30;
 function unl() {
   if (!S.unl) S.unl = { store: S.slots.some(sl => sl.m && passive(sl.m)), market: S.slots.some(sl => sl.m && sl.m.type === 'market') };
   return S.unl;
