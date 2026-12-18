@@ -56,6 +56,62 @@
     <li>You can lay at most 4 wires in a row. A plot with a power plant, solar panel, windmill or battery starts a new run, so it can carry another 4 wires on either side.</li>
   </ul>
 
+  <h2>Reading the map</h2>
+  <p>Each building is a square tile beside the belt. Its colours tell you how it is doing at a glance, in both the map and the walking view.</p>
+
+  <h3>Border</h3>
+  <table class="key">
+    <tr><th>Border</th><th>Means</th></tr>
+    <tr><td><span class="sw" style="--c:var(--ok)"></span>Green</td><td>Working: a machine making something, a mine digging, a power building producing, a battery charging or discharging, or a market waiting out the gap after a sale.</td></tr>
+    <tr><td><span class="sw" style="--c:var(--dim)"></span>Grey</td><td>Idle: a machine waiting for something from the belt, a warehouse with room to spare, a market ready to sell, or a power building with nothing to do or not on a wire.</td></tr>
+    <tr><td><span class="sw" style="--c:var(--warn)"></span>Amber</td><td>Held up: a machine or mine at the belt limit of what it makes, a full warehouse, or a power plant with no coal.</td></tr>
+    <tr><td><span class="sw" style="--c:var(--bad)"></span>Red, thicker</td><td>Needs you: a mine whose deposit has run out, a machine that has waited 30 s or more for something from the belt, or a machine on a wire with no power.</td></tr>
+    <tr><td><span class="sw" style="--c:var(--haz)"></span>Yellow</td><td>The depot.</td></tr>
+    <tr><td><span class="sw dash"></span>Dashed grey</td><td>An empty plot. A number on it is how much is left in its deposit.</td></tr>
+  </table>
+
+  <h3>Fill and background</h3>
+  <table class="key">
+    <tr><th>Colour</th><th>Means</th></tr>
+    <tr><td><span class="sw fill" style="--c:rgba(116,211,145,.45)"></span>Green fill</td><td>Rises from the bottom as a machine or mine works on its next item. In a market, it fills while the market waits to make its next sale.</td></tr>
+    <tr><td><span class="sw fill" style="--c:rgba(244,197,49,.45)"></span>Yellow fill</td><td>How full a warehouse or battery is.</td></tr>
+    <tr><td><span class="sw fill" style="--c:#4a4320"></span>Olive tile</td><td>The depot. Every other building sits on a grey tile.</td></tr>
+  </table>
+
+  <h3>Marks on the tile</h3>
+  <table class="key">
+    <tr><th>Mark</th><th>Means</th></tr>
+    <tr><td>Letter</td><td>What the building is: <b>M</b> mine, <b>S</b> smelter, <b>A</b> assembler, <b>L</b> steel mill, <b>W</b> warehouse, <b>$</b> market, <b>D</b> depot, <b>P</b> power plant, <b>V</b> solar panel, <b>T</b> windmill, <b>B</b> battery.</td></tr>
+    <tr><td>Item badge</td><td>Beside the letter: the item the building makes, stores or sells. On the depot, it is the item the current order wants. It has the same colour and shape as that item on the belt (see below).</td></tr>
+    <tr><td>Bolt beside the letter</td><td>On a power building, in place of the item badge. Orange when it is on the wire, grey when it is not.</td></tr>
+    <tr><td>Bolt in the corner</td><td>A smelter, steel mill or assembler that runs on the wire instead of coal. Orange while it has power, red when it has none.</td></tr>
+    <tr><td>Bars along the bottom</td><td>The building's level. One yellow bar for each level, up to 3.</td></tr>
+    <tr><td>Orange stub to the belt</td><td>The building is connected to the wire.</td></tr>
+    <tr><td>Wires</td><td>Orange lines just outside the belt. Red and dashed when the run is more than 4 wires long, so it carries no power.</td></tr>
+    <tr><td>Yellow corners</td><td>The plot you are passing, where keys <kbd>1</kbd> to <kbd>4</kbd> act.</td></tr>
+    <tr><td>White frame</td><td>The building picked in the buildings list (<kbd>B</kbd>). Thinner frames mark the rest of its group.</td></tr>
+  </table>
+
+  <h3>Items</h3>
+  <p>Raw materials are circles, and every item has its own colour.</p>
+  <ul class="items">
+    <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="#7c95b4" stroke="#14171a" stroke-width="1.5"/></svg>iron ore</li>
+    <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="#2e3237" stroke="#b8bec6" stroke-width="1.5"/></svg>coal</li>
+    <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="#c8703a" stroke="#14171a" stroke-width="1.5"/></svg>copper ore</li>
+    <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="#b9ae98" stroke="#14171a" stroke-width="1.5"/></svg>stone</li>
+    <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" fill="#dde7f2" stroke="#14171a" stroke-width="1.5"/></svg>iron plate</li>
+    <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" fill="#f5a96a" stroke="#14171a" stroke-width="1.5"/></svg>copper plate</li>
+    <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="10" fill="#c4573b" stroke="#14171a" stroke-width="1.5"/></svg>brick</li>
+    <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="10" fill="#8ecae6" stroke="#14171a" stroke-width="1.5"/></svg>steel bar</li>
+    <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L21 12L12 21L3 12Z" fill="#ffbd4a" stroke="#14171a" stroke-width="1.5"/></svg>wire</li>
+    <li><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="20.0,12.0 16.0,18.9 8.0,18.9 4.0,12.0 8.0,5.1 16.0,5.1" fill="#9fb4cc" stroke="#14171a" stroke-width="1.5"/><circle cx="12" cy="12" r="2.9" fill="#14171a"/></svg>gear</li>
+    <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" fill="#62c98a" stroke="#14171a" stroke-width="1.5"/><circle cx="12" cy="12" r="2.9" fill="#14171a"/></svg>circuit</li>
+    <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="#c9a0f2" stroke="#14171a" stroke-width="1.5"/><circle cx="12" cy="12" r="2.9" fill="#14171a"/></svg>motor</li>
+    <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L21 19H3Z" fill="#ff8a5c" stroke="#14171a" stroke-width="1.5"/></svg>furnace</li>
+    <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" fill="#e25b8f" stroke="#14171a" stroke-width="1.5"/><circle cx="12" cy="12" r="2.9" fill="#14171a"/></svg>engine</li>
+    <li><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12.0,2.0 14.8,8.1 21.5,8.9 16.6,13.5 17.9,20.1 12.0,16.8 6.1,20.1 7.4,13.5 2.5,8.9 9.2,8.1" fill="#fff07a" stroke="#14171a" stroke-width="1.5"/></svg>generator</li>
+  </ul>
+
   <h2>On a tablet</h2>
   <p>On a touchscreen such as an iPad, a row of buttons below the plot does what the keys do: Walk and Stop, direction, pace, incline, Back, wires and the buildings list. Tap an option to choose it. While you walk, the game keeps the screen from going to sleep.</p>
 

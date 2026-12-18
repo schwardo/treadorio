@@ -41,3 +41,18 @@ dd{margin:0;color:var(--dim)}
 .btn:hover{filter:brightness(1.12)}
 .note{font-size:17px;color:var(--dim);margin:22px auto 0;max-width:34em}
 @media (max-width:560px){h1{font-size:36px}dl{grid-template-columns:1fr}dt{text-align:left}}
+
+/* rules: the colour key */
+:root{--warn:#f0a23c;--bad:#ff7350}
+h3{font:20px/1.2 var(--display);letter-spacing:.04em;color:var(--dim);margin:24px 0 8px}
+table.key{width:100%;border-collapse:collapse;font-size:18px}
+table.key th{text-align:left;font-weight:600;color:var(--dim);border-bottom:2px solid var(--joint);padding:4px 10px 4px 0}
+table.key td{vertical-align:top;padding:6px 10px 6px 0;border-bottom:1px solid var(--floor2)}
+table.key td:first-child{white-space:nowrap;width:1%}
+table.key td+td{color:var(--dim)}
+.sw{display:inline-block;width:18px;height:18px;margin-right:8px;vertical-align:-3px;background:var(--floor2);border:3px solid var(--c)}
+.sw.dash{border:2px dashed var(--joint)}
+.sw.fill{background:var(--c);border:2px solid var(--joint)}
+ul.items{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 12px}
+ul.items li{display:flex;align-items:center;gap:8px;margin:0}
+ul.items svg{width:24px;height:24px;flex:none}
