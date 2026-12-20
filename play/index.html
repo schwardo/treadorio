@@ -496,15 +496,17 @@ function deliver() {
     S.order = orderAt(o.idx + 1);
   }
 }
-const BUCKET = 30, KEEP = 40, QMAX = 4, JAM_SHOWN = 60;   // a jam stays on the fix list for 60 s of walking after the last scrapped item
+const BUCKET = 30, KEEP = 40, QMIN = -2, QMAX = 4, JAM_SHOWN = 60;   // a jam stays on the fix list for 60 s of walking after the last scrapped item
 // The belt limit: how many of one item the belt carries before machines stop adding it. All the
 // open items together get 80% of the belt (10% each while there are 8 or fewer), plus half as
-// much again per step it is raised, so the limit per item drops as more items open. The limit is a
-// safeguard, not an upgrade: the depot raises or lowers it a step at a time (S.qlvl, 0 to QMAX)
+// much again per step it is raised (a quarter less per step it is lowered), so the limit per item
+// drops as more items open. The limit is a safeguard, not an upgrade: the depot raises or lowers it
+// a step at a time from the default (S.qlvl, QMIN to QMAX, 0 is the default)
 // or turns it off (S.qoff) for free, as often as you like. Off, machines add until the belt jams.
 // The belt can have a second lane (bought at the depot, S.belt2), running beside the first in
 // the same direction. Each machine works with both lanes at its plot, and the limits and the
-// jam point count the cells of both, so two lanes carry twice as much.
+// jam point count the cells of both, so two lanes carry twice as much: a new lane raises the limit
+// at the same step, and lowering it below the default is how to keep the belt emptier.
 // A third lane (S.belt3) is a much dearer second purchase, open once the second lane is built.
 const LANE2_COST = 500, LANE3_COST = 5000;
 const lanes = () => S.belt3 ? [S.belt, S.belt2, S.belt3] : S.belt2 ? [S.belt, S.belt2] : [S.belt];
@@ -512,7 +514,13 @@ const beltCells = () => S.belt.length * lanes().length;
 function quotaNow(lvl, cells = beltCells()) {
   if (lvl == null && S.qoff) return Infinity;
   const n = Math.max(8, Object.keys(ITEMS).filter(i => S.order.idx >= unlockOf(i)).length);
-  return Math.max(n > 8 ? 3 : 5, Math.floor(cells * (0.8 + 0.4 * (lvl == null ? S.qlvl || 0 : lvl)) / n));
+  return Math.max(n > 8 ? 3 : 5, Math.floor(cells * qmult(lvl == null ? S.qlvl || 0 : lvl) / n));
+}
+const qmult = l => l >= 0 ? 0.8 + 0.4 * l : 0.8 + 0.2 * l;   // 0.4, 0.6, then the default 0.8, 1.2 ... 2.4
+const qstep = (l = S.qlvl || 0) => l === 0 ? 'the default' : `${Math.abs(l)} step${Math.abs(l) > 1 ? 's' : ''} ${l > 0 ? 'above' : 'below'} the default`;
+function laneNote(cells) {
+  const a = quotaNow(), b = S.qoff ? a : quotaNow(null, cells);
+  return S.qoff ? '' : ` The belt limit goes up with it, from ${a} to ${b} of each item; lower it at the depot if you want the belt emptier.`;
 }
 function stats() { if (!S.stats) S.stats = { acc: 0, made: {}, used: {}, hist: [] }; return S.stats; }
 function tally(kind, it) { const st = stats(); st[kind][it] = (st[kind][it] || 0) + 1; }
@@ -791,11 +799,11 @@ function menu() {
   }
   if (ui.sub === 'qlim' && m && m.type === 'hq') {
     const q = S.qlvl || 0, stay = o => (o.stay = true, o);
-    return { title: S.qoff ? 'Belt limit: off' : `Belt limit: ${quotaNow()} of each item`, opts: [
+    return { title: S.qoff ? 'Belt limit: off' : `Belt limit: ${quotaNow()} of each item, ${qstep()}`, opts: [
       stay(opt(q < QMAX ? `Raise it <small>to ${quotaNow(q + 1)} of each item: more on the belt, closer to jamming</small>` : 'Raise it', 0, () => { S.qlvl = q + 1; },
         S.qoff ? 'The limit is off' : q >= QMAX ? 'At its highest' : null)),
-      stay(opt(q > 0 ? `Lower it <small>to ${quotaNow(q - 1)} of each item: less on the belt, further from jamming</small>` : 'Lower it', 0, () => { S.qlvl = q - 1; },
-        S.qoff ? 'The limit is off' : q <= 0 ? 'At its lowest' : null)),
+      stay(opt(q > QMIN ? `Lower it <small>to ${quotaNow(q - 1)} of each item: less on the belt, further from jamming</small>` : 'Lower it', 0, () => { S.qlvl = q - 1; },
+        S.qoff ? 'The limit is off' : q <= QMIN ? 'At its lowest' : null)),
       stay(S.qoff ? opt(`Turn the limit on <small>Machines stop adding at ${quotaNow(q)} of each item</small>`, 0, () => { S.qoff = false; })
         : opt('Turn the limit off <small>Machines add until the belt jams and the depot scraps the overflow</small>', 0, () => { S.qoff = true; })) ] };
   }
@@ -816,12 +824,12 @@ function menu() {
   }
   if (m.type === 'hq') return { title: `Plot ${si + 1}: depot`, opts: [
     opt('Extend the loop by 4 plots <small>Opens 4 gaps between buildings</small>', 150 + 100 * S.ext, extend, S.slots.length >= MAXSLOTS ? 'The loop is at full size' : null),
-    { label: `Belt limit&hellip; <small>${S.qoff ? 'Off: machines add until the belt jams' : `${quotaNow()} of each item, step ${(S.qlvl || 0) + 1} of ${QMAX + 1}`}</small>`, cost: 0, sub: 'qlim' },
+    { label: `Belt limit&hellip; <small>${S.qoff ? 'Off: machines add until the belt jams' : `${quotaNow()} of each item, ${qstep()}`}</small>`, cost: 0, sub: 'qlim' },
     S.belt3 ? opt('Third lane', 0, () => {}, 'Built. The belt has three lanes')
       : S.belt2 ? opt(`Add a third lane <small>Half as much room again: ${quotaNow(S.qlvl || 0)} to ${quotaNow(S.qlvl || 0, 3 * S.belt.length)} of each item, and half as much again before it jams</small>`, LANE3_COST,
-        () => { S.belt3 = Array(S.belt.length).fill(null); flash('Third lane added. The belt now carries three times what one lane does.'); })
+        () => { const note = laneNote(3 * S.belt.length); S.belt3 = Array(S.belt.length).fill(null); flash('Third lane added. The belt now carries three times what one lane does.' + note); })
       : opt(`Add a second lane <small>Twice the room on the belt: ${quotaNow(S.qlvl || 0)} to ${quotaNow(S.qlvl || 0, 2 * S.belt.length)} of each item, and twice as much before it jams</small>`, LANE2_COST,
-        () => { S.belt2 = Array(S.belt.length).fill(null); flash('Second lane added. The belt now carries twice as much.'); }), pw ] };
+        () => { const note = laneNote(2 * S.belt.length); S.belt2 = Array(S.belt.length).fill(null); flash('Second lane added. The belt now carries twice as much.' + note); }), pw ] };
   const up = m.level < 3
     ? opt(`Upgrade to level ${m.level + 1}${m.type === 'store' ? ` <small>Holds ${storeCap(m) + STORE_PER_LEVEL}</small>` : m.type === 'market' ? ' <small>Sells faster</small>'
       : m.type === 'battery' ? ` <small>Holds ${BAT_KJ * (m.level + 1)} kJ</small>` : isGen(m) ? ` <small>Up to ${Math.round({ plant: PLANT_KW, solar: SOLAR_KW, wind: WIND_KW }[m.type] * LVL[m.level + 1])} kW</small>`
