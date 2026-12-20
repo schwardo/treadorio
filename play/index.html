@@ -198,6 +198,9 @@ if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D
 const SPACING = 20, K = 4, BELT_DT = 0.5, OUTCAP = 4, MAXSLOTS = 48, SAVE_KEY = 'treadline-v1'; // storage keys and the export marker keep the game's first name (Treadline) so existing saves still load
 const MINE_TIME = 6, LVL = [0, 1, 1.6, 2.5], UPMULT = [0, 0, 1.5, 3];
 const COST = { mine: 40, smelter: 50, assembler: 80, mill: 120, store: 60, market: 100, plant: 150, solar: 120, wind: 160, battery: 120 };
+// Prospecting deeper adds a flat amount, and each go at the same plot costs about 1.6 times the last ($5 steps):
+// $50, 80, 130, 205, 330...
+const PROSPECT = 80, prospectCost = n => Math.round(50 * Math.pow(1.6, n) / 5) * 5;
 const DIG_COST = 80, DIG_STONE = 100;   // turning an empty plot into a stone deposit
 const TYPE = { mine: 'mine', smelter: 'smelter', assembler: 'assembler', mill: 'steel mill', store: 'warehouse', market: 'market', hq: 'depot',
   plant: 'coal power plant', solar: 'solar panel', wind: 'windmill', battery: 'battery' };
@@ -729,10 +732,11 @@ function extend() {
       if (score > bestScore) { bestScore = score; best = i; }
     }
     const plot = { terrain: null, amount: 0, prospects: 0, m: null, w: !!S.slots[best].w };   // a wire across the gap carries on through it
-    if (j === 0 && k % 2 === 0) { plot.terrain = 'coal'; plot.amount = 200; }
+    // every deposit is 20 bigger for each extension before it
+    if (j === 0 && k % 2 === 0) { plot.terrain = 'coal'; plot.amount = 200 + 20 * k; }
     if (j === 1) { plot.terrain = 'ore'; plot.amount = 120 + 20 * k; }
-    if (j === 3 && k % 2 === 0) { plot.terrain = 'cuore'; plot.amount = 100; }
-    if (j === 2 && k % 2 === 1 && S.order.idx >= unlockOf('stone')) { plot.terrain = 'stone'; plot.amount = 120; }
+    if (j === 3 && k % 2 === 0) { plot.terrain = 'cuore'; plot.amount = 100 + 20 * k; }
+    if (j === 2 && k % 2 === 1 && S.order.idx >= unlockOf('stone')) { plot.terrain = 'stone'; plot.amount = 100 + 20 * k; }
     S.slots.splice(best + 1, 0, plot);
     if (plot.w && wireRuns().runs.some(r => r.length > WIRE_RUN && r.includes(best + 1))) {
       plot.w = false; flash(`The wire across plot ${best + 2} was not carried on: it would make more than ${WIRE_RUN} wires in a row.`);
@@ -826,7 +830,7 @@ function menu() {
   const demo = { label: 'Demolish&hellip;', cost: 0, sub: 'demo' };
   const title = `Plot ${si + 1}: ${TYPE[m.type]}, level ${m.level}`;
   if (m.type === 'mine') return { title, opts: [up,
-    opt(`Prospect deeper <small>80 more ${ITEMS[sl.terrain].name}</small>`, 50 + 30 * sl.prospects, () => { sl.amount += 80; sl.prospects++; }), demo, pw] };
+    opt(`Prospect deeper <small>${PROSPECT} more ${ITEMS[sl.terrain].name}</small>`, prospectCost(sl.prospects), () => { sl.amount += PROSPECT; sl.prospects++; }), demo, pw] };
   if (m.type === 'smelter') return { title, opts: [up, { label: 'Change product&hellip;', cost: 0, sub: 'smelt' }, demo, pw] };
   if (m.type === 'mill' || isGen(m)) return { title, opts: [up, demo, pw] };
   if (passive(m)) return { title, opts: [up, { label: 'Change item&hellip;', cost: 0, sub: m.type }, demo, pw] };
