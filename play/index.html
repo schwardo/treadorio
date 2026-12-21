@@ -2038,13 +2038,27 @@ function boot(saved) {
   setInterval(() => { if (!ui.paused) save(); }, 10000);
   setInterval(() => { if (!ui.paused) sessSave(); }, 60000);
   sessBegin(true);
-  let prev = performance.now();
+  // Frames are paced by a timer, not drawn on every screen refresh: repainting the whole canvas at
+  // a 165 Hz panel's rate kept the GPU flat out and tripled a laptop's power draw, and nothing here
+  // moves fast enough to need it. Each tick asks for one animation frame, so drawing still lines up
+  // with the screen and still stops while the page is hidden. Stopped, with nothing animating, it
+  // idles at IDLE_FPS (enough for a toast to clear or a save to arrive) and any input redraws at once.
+  const FPS = 20, IDLE_FPS = 2;
+  let prev = performance.now(), timer = 0, due = 0;
+  const schedule = at => {
+    due = at; clearTimeout(timer);
+    timer = setTimeout(() => { due = 0; requestAnimationFrame(frame); }, Math.max(0, at - performance.now()));
+  };
   const frame = now => {
     let rem = Math.min(0.25, (now - prev) / 1000) * (ui.fast ? 4 : 1); prev = now;
     if (!ui.paused) while (rem > 1e-6) { const h = Math.min(0.1, rem); advance(h); rem -= h; }
     render(); if (S.view === 'fp') drawFP(); else if (S.view === 'stats') drawStats(); else if (S.view === 'tech') drawTech(); else if (S.view === 'power') drawPower(); else draw();
-    requestAnimationFrame(frame);
+    const idle = ui.paused && ui.bld == null;          // the picked building's frame breathes, so it keeps the full rate
+    schedule(now + 1000 / (idle ? IDLE_FPS : FPS) - 3);  // 3 ms early: the animation frame then waits for the next refresh
   };
+  // Input while idling brings the next frame forward to the normal pace, so a key or a tap shows at once.
+  const kick = () => { const at = prev + 1000 / FPS - 3; if (at < due) schedule(at); };
+  for (const ev of ['keydown', 'pointerdown', 'click', 'mousemove', 'input', 'resize']) window.addEventListener(ev, kick, true);
   requestAnimationFrame(frame);
 }
 if (typeof document !== 'undefined') {
