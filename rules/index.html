@@ -45,6 +45,7 @@
   <h2>The belt</h2>
   <ul>
     <li>The belt carries only so many of each item. A machine waits while the belt already holds its limit of what it makes.</li>
+    <li>A small card beside the building you are passing (or the one picked in the buildings list) shows each item it takes and makes, with how many the belt carries now out of the limit. An input the belt has none of is red; an output at the limit is amber.</li>
     <li>If the belt fills up completely, the depot scraps items to keep it moving.</li>
     <li><b>Warehouses</b> unlock the first time the belt limit holds a machine up. Each one stores a surplus of one item and lets it back out when it is needed.</li>
     <li><b>Markets</b> unlock after warehouses, once the depot has scrapped 30 items. Each one sells a surplus of one item at half its value.</li>
@@ -57,7 +58,11 @@
     <li>Power comes from coal power plants, solar panels (in daylight), windmills (when the wind blows) and batteries, which store what is spare. Press <kbd>E</kbd> for the power page.</li>
     <li>Wires join neighbouring plots. Press <kbd>L</kbd> to lay one ahead of you. Everything joined by wires shares its power. If there is not enough, every machine on it slows down.</li>
     <li>You can lay at most 4 wires in a row. A plot with a power plant, solar panel, windmill or battery starts a new run, so it can carry another 4 wires on either side.</li>
+    <li>The depot can go on a wire too. Connected, it takes the sun and wind power left over once the machines are running and the batteries are charging. It pays nothing, but it counts toward two achievements. Coal is never burned for it.</li>
   </ul>
+
+  <h2>Achievements</h2>
+  <p>Press <kbd>G</kbd> to see the achievements and how close you are to each: filling orders and cycles of orders, selling at markets, sending power to the depot, wiring the whole loop, and walking. They belong to the factory, so a new factory starts again from none.</p>
 
   <h2>Reading the map</h2>
   <p>Each building is a square tile beside the belt. Its colours tell you how it is doing at a glance, in both the map and the walking view.</p>
@@ -86,7 +91,7 @@
     <tr><td>Letter</td><td>What the building is: <b>M</b> mine, <b>S</b> smelter, <b>A</b> assembler, <b>L</b> steel mill, <b>W</b> warehouse, <b>$</b> market, <b>D</b> depot, <b>P</b> power plant, <b>V</b> solar panel, <b>T</b> windmill, <b>B</b> battery.</td></tr>
     <tr><td>Item badge</td><td>Beside the letter: the item the building makes, stores or sells. On the depot, it is the item the current order wants. It has the same colour and shape as that item on the belt (see below).</td></tr>
     <tr><td>Bolt beside the letter</td><td>On a power building, in place of the item badge. Orange when it is on the wire, grey when it is not.</td></tr>
-    <tr><td>Bolt in the corner</td><td>A smelter, steel mill or assembler that runs on the wire instead of coal. Orange while it has power, red when it has none.</td></tr>
+    <tr><td>Bolt in the corner</td><td>A smelter, steel mill or assembler that runs on the wire instead of coal, or a depot taking spare power. Orange while it has power, red when it has none.</td></tr>
     <tr><td>Bars along the bottom</td><td>The building's level. One yellow bar for each level, up to 3.</td></tr>
     <tr><td>Orange stub to the belt</td><td>The building is connected to the wire.</td></tr>
     <tr><td>Wires</td><td>Orange lines just outside the belt. Red and dashed when the run is more than 4 wires long, so it carries no power.</td></tr>
