@@ -315,11 +315,13 @@ function inCap(m, it) {
 }
 // How many it needs before it can go on.
 const needOf = (m, X) => (X === 'coal' && (m.type === 'plant' || burnsCoal(m)) ? 1 : 0) + (RECIPES[m.recipe] && RECIPES[m.recipe].in[X] || 0);
-// At most WIRE_RUN wires in a row. A plot with a power building (plant, solar panel, windmill or
-// battery) on it ends one run and starts the next, so it can bridge a full run on either side. A
-// run that is too long (a power building was demolished, or a loop extension added a wire) carries
-// no power until it is shortened.
-const WIRE_RUN = 4;
+// At most RUN_MAX machines drawing power on one stretch of wire. A stretch is a run of wires with no
+// power building (plant, solar panel, windmill or battery) in it: a power building ends one stretch
+// and starts the next, so it can serve a full stretch on either side. Only connected smelters, steel
+// mills and assemblers count, so a stretch can cross any number of empty plots, mines, warehouses and
+// markets, and extending the loop never breaks one. A stretch with too many (a power building was
+// demolished) carries no power until it is put right.
+const RUN_MAX = 4;
 const bridges = p => isGen(S.slots[p].m);
 // The run each wire (by the plot it starts from) belongs to, and the plots each run covers.
 function wireRuns() {
@@ -334,20 +336,42 @@ function wireRuns() {
   }
   return { run, runs };
 }
-// Wires in runs longer than WIRE_RUN.
+// The machines drawing power on a run.
+const drawsOn = p => crafts(S.slots[p].m) && !!S.slots[p].m.on;
+function runLoad(r) {
+  const at = new Set(r); at.add((r[r.length - 1] + 1) % S.slots.length);
+  return [...at].filter(drawsOn).length;
+}
+// Wires in runs with more machines than RUN_MAX.
 function deadWires() {
   const { runs } = wireRuns(), dead = new Set();
-  for (const r of runs) if (r.length > WIRE_RUN) r.forEach(a => dead.add(a));
+  for (const r of runs) if (runLoad(r) > RUN_MAX) r.forEach(a => dead.add(a));
   return dead;
 }
-// How long the run through wire a would be if it were laid.
-function runIfLaid(a) {
+// How many machines the run through wire a would have if it were laid.
+function loadIfLaid(a) {
   const was = S.slots[a].w; S.slots[a].w = true;
-  const { run, runs } = wireRuns(), n = runs[run[a]].length;
+  const { run, runs } = wireRuns(), n = runLoad(runs[run[a]]);
   S.slots[a].w = was; return n;
 }
-const wireLock = a => S.slots[a].w || runIfLaid(a) <= WIRE_RUN ? null
-  : `At most ${WIRE_RUN} wires in a row. Put a power building on a plot along it to start a new run`;
+const wireLock = a => S.slots[a].w || loadIfLaid(a) <= RUN_MAX ? null
+  : `That would put ${loadIfLaid(a)} machines on one stretch of wire, and the most is ${RUN_MAX}. Put a power building between them`;
+// Why the machine on plot si cannot be connected, if its stretch of wire is full.
+function connectLock(si) {
+  const m = S.slots[si].m; if (m && m.on) return null;
+  const side = runsAt(si);
+  return side.length && side[0].load >= RUN_MAX ? `This stretch of wire already has ${RUN_MAX} machines, the most it can carry. Put a power building along it to start a new one` : null;
+}
+// The runs touching plot si: { wires, load, to }, with to the neighbour each one leaves by. A plot in
+// the middle of a run is on one run; a power building can be between two.
+function runsAt(si) {
+  const N = S.slots.length, { run, runs } = wireRuns(), out = [];
+  for (const [a, to] of [[si, (si + 1) % N], [mod(si - 1, N), mod(si - 1, N)]]) {
+    if (!S.slots[a].w || (!bridges(si) && out.length)) continue;
+    out.push({ wires: runs[run[a]], load: runLoad(runs[run[a]]), to });
+  }
+  return out;
+}
 // Networks: the plots each wire joins. Returns a network number for every plot.
 function nets() {
   const N = S.slots.length, net = Array(N).fill(-1), dead = deadWires(), live = a => S.slots[a].w && !dead.has(a); let nn = 0;
@@ -442,7 +466,11 @@ function wireNote(si) {
   const N = S.slots.length, to = [];
   if (S.slots[mod(si - 1, N)].w) to.push(mod(si - 1, N) + 1);
   if (S.slots[si].w) to.push((si + 1) % N + 1);
-  return to.length ? ` Wired to plot${to.length > 1 ? 's' : ''} ${to.join(' and ')}.` : '';
+  if (!to.length) return '';
+  const room = q => q.load > RUN_MAX ? `<span class="bad">${q.load - RUN_MAX} too many</span>` : q.load === RUN_MAX ? '<span class="warn">no room</span>' : `room for ${RUN_MAX - q.load} more`;
+  const at = runsAt(si);
+  return ` Wired to plot${to.length > 1 ? 's' : ''} ${to.join(' and ')}.` + (bridges(si) ? ` Machines: ${at.map(q => `${room(q)} toward plot ${q.to + 1}`).join(', ')}.`
+    : ` Machines on this stretch: ${at[0].load} of ${RUN_MAX}, ${room(at[0])}.`);
 }
 // L: lay or lift the wire to the next plot in the direction you are walking. C: connect or disconnect.
 function wireAhead() {
@@ -458,6 +486,7 @@ function connectHere() {
   const m = S.slots[sel()].m;
   if (!crafts(m) && !isGen(m) && !(m && m.type === 'hq')) { flash(m ? `A ${TYPE[m.type]} uses no power.` : 'Nothing here to connect.'); return; }
   if (needsPower(m) && m.on) { flash(`${cap(pl(m.recipe))} can only be made on power, so this ${TYPE[m.type]} stays on the wire.`); return; }
+  if (crafts(m) && connectLock(sel())) { flash(connectLock(sel()) + '.'); return; }
   m.on = !m.on;
   flash(m.type === 'hq' ? (m.on ? 'Connected. The depot takes spare sun and wind power from its wire.' : 'Disconnected. The depot takes no more power.') : crafts(m) ? (m.on ? `Connected. This ${TYPE[m.type]} now runs on power, not coal.` : `Disconnected. This ${TYPE[m.type]} burns coal again.`)
     : m.on ? `Connected. This ${TYPE[m.type]} feeds the wire.` : `Disconnected. This ${TYPE[m.type]} no longer feeds the wire.`);
@@ -511,7 +540,7 @@ const ACH = [
   { id: 'power10', name: 'On the grid', what: 'Run 10 machines on power at once', need: 10, have: onPower },
   { id: 'export1', name: 'Lights on', what: 'Send 10 MJ of spare power to the depot', need: 10000, have: () => S.exported || 0, fmt: v => mj(v) + ' MJ' },
   { id: 'export2', name: 'Power company', what: 'Send 100 MJ of spare power to the depot', need: 100000, have: () => S.exported || 0, fmt: v => mj(v) + ' MJ' },
-  { id: 'ring', name: 'One big circuit', what: 'Run live wire all the way round the loop', need: () => S.slots.length, have: () => { const dead = deadWires(); return S.slots.filter((sl, i) => sl.w && !dead.has(i)).length; }, fmt: v => `${v} wires` },
+  { id: 'ring', name: 'One big circuit', what: 'Wire the whole loop, with 10 machines on power', need: () => S.slots.length, have: () => { const dead = deadWires(), n = S.slots.filter((sl, i) => sl.w && !dead.has(i)).length; return onPower() < 10 ? Math.min(n, S.slots.length - 1) : n; }, fmt: v => `${v} wires` },
   { id: 'loop', name: 'The long way round', what: `Extend the loop to ${MAXSLOTS} plots`, need: MAXSLOTS, have: () => S.slots.length },
   { id: 'lane3', name: 'Three lanes', what: 'Build the third belt lane', need: 3, have: () => lanes().length },
   { id: 'walk5', name: 'Five miler', what: 'Walk 5 miles in this factory', need: 5, have: miles, fmt: v => v.toFixed(1) + ' mi' },
@@ -749,10 +778,10 @@ function todos() {
     const fwd = mod((si * SPACING - S.pos) * S.dir, L), back = L - fwd;
     out.push({ si, text, sev, fwd, back });
   });
-  for (const r of wireRuns().runs) if (r.length > WIRE_RUN) {
+  for (const r of wireRuns().runs) if (runLoad(r) > RUN_MAX) {
     const si = r[0], fwd = mod((si * SPACING - S.pos) * S.dir, L), back = L - fwd;
     out.push({ si, sev: 2, fwd, back,
-      text: `${r.length} wires in a row from here carry no power: the most is ${WIRE_RUN}. Put a power building on a plot along them, or remove a wire.` });
+      text: `The wire from here has ${runLoad(r)} machines on one stretch and carries no power: the most is ${RUN_MAX}. Put a power building between them, or disconnect one.` });
   }
   if (S.scrapT != null && S.t - S.scrapT < JAM_SHOWN) {
     const cnt = {}; for (const b of lanes()) for (const it of b) if (it) cnt[it] = (cnt[it] || 0) + 1;
@@ -791,9 +820,6 @@ function extend() {
     if (j === 3 && k % 2 === 0) { plot.terrain = 'cuore'; plot.amount = 100 + 20 * k; }
     if (j === 2 && k % 2 === 1 && S.order.idx >= unlockOf('stone')) { plot.terrain = 'stone'; plot.amount = 100 + 20 * k; }
     S.slots.splice(best + 1, 0, plot);
-    if (plot.w && wireRuns().runs.some(r => r.length > WIRE_RUN && r.includes(best + 1))) {
-      plot.w = false; flash(`The wire across plot ${best + 2} was not carried on: it would make more than ${WIRE_RUN} wires in a row.`);
-    }
     for (const b of lanes()) b.splice((best + 1) * K, 0, ...Array(K).fill(null));
     if (S.pos >= (best + 0.5) * SPACING) S.pos += SPACING;
   }
@@ -804,7 +830,7 @@ function extend() {
 function overRun(si) {
   const m = S.slots[si].m; S.slots[si].m = null;
   const { run, runs } = wireRuns(), a = S.slots[si].w ? si : mod(si - 1, S.slots.length);
-  const over = S.slots[a].w && runs[run[a]].length > WIRE_RUN;
+  const over = S.slots[a].w && runLoad(runs[run[a]]) > RUN_MAX;
   S.slots[si].m = m; return over;
 }
 function menu() {
@@ -812,14 +838,14 @@ function menu() {
   if (ui.sub === 'demo' && m && m.type !== 'hq') {
     const refund = Math.round(COST[m.type] / 2);
     return { title: `Demolish this ${TYPE[m.type]}?`, opts: [
-      opt(`Yes, demolish it <small>Refund $${refund}${isGen(m) && overRun(si) ? `. The wires either side join into a run over ${WIRE_RUN}, which carries no power` : ''}</small>`, 0, () => { S.credits += refund; sl.m = null; }),
+      opt(`Yes, demolish it <small>Refund $${refund}${isGen(m) && overRun(si) ? `. The wires either side join into a stretch with over ${RUN_MAX} machines, which carries no power` : ''}</small>`, 0, () => { S.credits += refund; sl.m = null; }),
       opt('No, keep it', 0, () => {}) ] };
   }
   if (ui.sub === 'asm' && (!m || m.type === 'assembler')) {
     return { title: m ? 'Change what this assembler makes' : 'Build an assembler that makes', opts:
       paged(Object.keys(RECIPES).filter(r => RECIPES[r].by === 'assembler').map(r => opt(cap(pl(r)), m ? 0 : COST.assembler,
         () => { if (m) setRecipe(m, r); else { sl.m = mk('assembler', r); if (needsPower(sl.m)) sl.m.on = true; } },
-        lockNote(r) || (m && m.recipe === r ? 'Making these now' : null)))) };
+        lockNote(r) || (m && m.recipe === r ? 'Making these now' : null) || (RECIPES[r].power && connectLock(si) ? 'Needs power, and this stretch of wire is full' : null)))) };
   }
   if (ui.sub === 'smelt' && (!m || m.type === 'smelter')) {
     return { title: m ? 'Change what this smelter makes' : 'Build a smelter that makes', opts:
@@ -903,7 +929,7 @@ function powerOpts(si) {
     opt(`Windmill <small>Up to ${WIND_KW} kW, with the wind</small>`, COST.wind, () => { sl.m = mk('wind'); }, powerLock('wind')),
     ...wires]);
   const conn = needsPower(m) ? opt('Disconnect from the wire', 0, () => {}, `${cap(pl(m.recipe))} can only be made on power`)
-    : crafts(m) ? opt(m.on ? 'Disconnect from the wire <small>Burns coal instead</small>' : `Connect to the wire <small>Runs on power instead of coal: ${Math.round(DRAW_KW[m.type] * LVL[m.level])} kW while working</small>`, 0, () => { m.on = !m.on; })
+    : crafts(m) ? opt(m.on ? 'Disconnect from the wire <small>Burns coal instead</small>' : `Connect to the wire <small>Runs on power instead of coal: ${Math.round(DRAW_KW[m.type] * LVL[m.level])} kW while working</small>`, 0, () => { m.on = !m.on; }, connectLock(si))
     : isGen(m) ? opt(m.on ? 'Disconnect from the wire' : 'Connect to the wire <small>Feeds the wire</small>', 0, () => { m.on = !m.on; })
     : m.type === 'hq' ? opt(m.on ? 'Disconnect from the wire' : 'Connect to the wire <small>Takes the sun and wind power nothing else needs</small>', 0, () => { m.on = !m.on; })
     : opt('Connect to the wire', 0, () => {}, m ? `A ${TYPE[m.type]} uses no power` : 'Nothing here to connect');
@@ -1244,10 +1270,10 @@ function draw() {
   });
   // wires, just outside the belt, from plot to plot
   ctx.lineWidth = 2.5;
-  const deadW = deadWires();
+  const deadW = deadWires(), hereW = new Set(runsAt(here).flatMap(q => q.wires));     // the stretch you are at is drawn bolder
   S.slots.forEach((sl, si) => {
     if (!sl.w) return;
-    ctx.strokeStyle = deadW.has(si) ? css.bad : WIRE_C; ctx.setLineDash(deadW.has(si) ? [6, 5] : []);
+    ctx.strokeStyle = deadW.has(si) ? css.bad : WIRE_C; ctx.setLineDash(deadW.has(si) ? [6, 5] : []); ctx.lineWidth = hereW.has(si) ? 6 : 2.5;
     ctx.beginPath();
     for (let k = 0; k <= 12; k++) { const q = at(g, (si + k / 12) / N), o = bw / 2 + 4; ctx[k ? 'lineTo' : 'moveTo'](q.x + q.nx * o, q.y + q.ny * o); }
     ctx.stroke();
@@ -1299,6 +1325,16 @@ function draw() {
   ctx.fillStyle = css.haz; ctx.strokeStyle = '#14171a'; ctx.lineWidth = 2.5;
   ctx.beginPath(); ctx.moveTo(wx + tx * wr * 1.9, wy + ty * wr * 1.9); ctx.lineTo(wx - ty * wr * 0.9, wy + tx * wr * 0.9); ctx.lineTo(wx + ty * wr * 0.9, wy - tx * wr * 0.9); ctx.closePath(); ctx.fill(); ctx.stroke();
   ctx.beginPath(); ctx.arc(wx, wy, wr, 0, 7); ctx.fill(); ctx.stroke();
+  // how many machines each stretch of wire has, out of the most it can carry, at its middle wire:
+  // between two buildings if there is room, else on the belt
+  for (const r of wireRuns().runs) {
+    const n = runLoad(r), q = at(g, (r[Math.floor((r.length - 1) / 2)] + 0.5) / N), o = g.P / N - bs < 36 ? 0 : bw / 2 + 12, x = q.x + q.nx * o, y = q.y + q.ny * o;
+    const c = n > RUN_MAX ? css.bad : n === RUN_MAX ? css.warn : WIRE_C, on = hereW.has(r[0]);
+    ctx.font = `600 15px ${css.body}`;
+    ctx.fillStyle = on ? c : '#15181b'; ctx.strokeStyle = c; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(x - 16, y - 10, 32, 20, 5); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = on ? '#15181b' : c; ctx.fillText(`${n}/${RUN_MAX}`, x, y + 1);
+  }
   drawMapCard(g, plots);
   // the order, on a banner across the top
   const o = S.order, cx = g.w / 2, big = Math.max(18, Math.min(30, g.w / 34)), barW = Math.min(g.w * 0.5, 520);
@@ -2220,7 +2256,7 @@ if (typeof document !== 'undefined') {
   const hot = window.claude && window.claude.hot;
   if (hot && hot.ready) hot.ready(d => boot(fresh ? null : d)); else boot(fresh ? null : hot && hot.data);
 } else {
-  module.exports = { ACH, achCheck, beltUse, wireRuns, quotaNow, init() { S = newGame(); return S; }, load(d) { S = d; powerMigrate(); return S; }, get S() { return S; }, nets, gridStep, powerOpts, statusOf, todos, bldGroups, bldRow, extend, wireAhead, connectHere, inCap, wouldUse, wouldStarve, mk, price, RECIPES, ITEMS, ORDERS, orderAt, storeCap, ui, advance, choose, menu, todos, advise, sel, SPACING };
+  module.exports = { runLoad, runsAt, connectLock, wireLock, statusLine, ACH, achCheck, beltUse, wireRuns, quotaNow, init() { S = newGame(); return S; }, load(d) { S = d; powerMigrate(); return S; }, get S() { return S; }, nets, gridStep, powerOpts, statusOf, todos, bldGroups, bldRow, extend, wireAhead, connectHere, inCap, wouldUse, wouldStarve, mk, price, RECIPES, ITEMS, ORDERS, orderAt, storeCap, ui, advance, choose, menu, todos, advise, sel, SPACING };
 }
 </script>
 </body>

@@ -57,7 +57,7 @@
     <li>Smelters, steel mills and assemblers burn coal from the belt. Connect one to a wire with <kbd>C</kbd> and it runs on power instead.</li>
     <li>Power comes from coal power plants, solar panels (in daylight), windmills (when the wind blows) and batteries, which store what is spare. Press <kbd>E</kbd> for the power page.</li>
     <li>Wires join neighbouring plots. Press <kbd>L</kbd> to lay one ahead of you. Everything joined by wires shares its power. If there is not enough, every machine on it slows down.</li>
-    <li>You can lay at most 4 wires in a row. A plot with a power plant, solar panel, windmill or battery starts a new run, so it can carry another 4 wires on either side.</li>
+    <li>A stretch of wire can carry at most 4 machines. Only smelters, steel mills and assemblers connected to it count, so it can cross any number of empty plots, mines, warehouses and markets, and extending the loop never breaks it. A power plant, solar panel, windmill or battery ends one stretch and starts the next, so it can serve 4 machines on either side. The map shows the count on each stretch, such as 3/4, and a power building's status line says how much room is left each way.</li>
     <li>The depot can go on a wire too. Connected, it takes the sun and wind power left over once the machines are running and the batteries are charging. It pays nothing, but it counts toward two achievements. Coal is never burned for it.</li>
   </ul>
 
@@ -94,7 +94,7 @@
     <tr><td>Bolt in the corner</td><td>A smelter, steel mill or assembler that runs on the wire instead of coal, or a depot taking spare power. Orange while it has power, red when it has none.</td></tr>
     <tr><td>Bars along the bottom</td><td>The building's level. One yellow bar for each level, up to 3.</td></tr>
     <tr><td>Orange stub to the belt</td><td>The building is connected to the wire.</td></tr>
-    <tr><td>Wires</td><td>Orange lines just outside the belt. Red and dashed when the run is more than 4 wires long, so it carries no power.</td></tr>
+    <tr><td>Wires</td><td>Orange lines just outside the belt, thicker on the stretch you are at. The number on each stretch is how many machines it has out of the 4 it can carry: amber when full, red (with the wire dashed) when there are too many and it carries no power.</td></tr>
     <tr><td>Yellow corners</td><td>The plot you are passing, where keys <kbd>1</kbd> to <kbd>4</kbd> act.</td></tr>
     <tr><td>White frame</td><td>The building picked in the buildings list (<kbd>B</kbd>). Thinner frames mark the rest of its group.</td></tr>
   </table>
