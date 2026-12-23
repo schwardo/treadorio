@@ -11,7 +11,7 @@ Treadorio is a factory game you play while walking on a treadmill. You walk roun
 - **Orders.** The depot takes the item the current order needs. Filling an order pays a bonus and opens the next item on the tech tree. Each item opens one order before you first have to deliver it.
 - **Money.** It comes from orders, from markets, and from climbing: on an incline, every 20 cm you climb pays $1.
 - **The belt.** The belt carries only so many of each item, and a full belt jams. Warehouses store surpluses and markets sell them. The depot sells a longer loop, a second lane and then a third, and the belt limit is a free safeguard you can raise, lower or turn off there.
-- **Power.** Machines burn coal unless they're wired to power from coal plants, solar panels, windmills and batteries. A stretch of wire carries at most 4 machines, and a power building starts a new stretch.
+- **Power.** Machines burn coal unless they're wired to power from coal plants, solar panels, windmills and batteries. A stretch of wire carries at most 3 machines, and a power building starts a new stretch.
 
 It plays with a keyboard or, on a touchscreen such as an iPad, with a row of on-screen buttons. While you walk it keeps the screen awake.
 

@@ -30,7 +30,7 @@ header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 28px;padding:8px
 .stat b.walk{color:var(--ok)} .stat b.stop{color:var(--bad)}
 main{flex:1 1 0;position:relative;min-height:200px}
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-#toast{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);background:var(--haz);color:#1d1f21;font-weight:600;padding:6px 16px;border-radius:3px;max-width:90%;text-align:center}
+#toast{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);background:var(--haz);color:#1d1f21;font-weight:600;padding:6px 16px;border-radius:3px;width:max-content;max-width:90%;text-align:center}
 #toast:empty{display:none}
 /* A fixed share of the window, whatever it holds, so the map above never changes size as the text below does. */
 #panel{flex:none;height:max(30vh,280px);overflow:hidden;display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);grid-template-rows:minmax(0,1fr);gap:14px;padding:12px 18px;background:var(--floor2);border-top:3px solid var(--joint)}
@@ -321,7 +321,7 @@ const needOf = (m, X) => (X === 'coal' && (m.type === 'plant' || burnsCoal(m)) ?
 // mills and assemblers count, so a stretch can cross any number of empty plots, mines, warehouses and
 // markets, and extending the loop never breaks one. A stretch with too many (a power building was
 // demolished) carries no power until it is put right.
-const RUN_MAX = 4;
+const RUN_MAX = 3;
 const bridges = p => isGen(S.slots[p].m);
 // The run each wire (by the plot it starts from) belongs to, and the plots each run covers.
 function wireRuns() {
@@ -1210,26 +1210,83 @@ function drawCard(rows, size, x, y) {
 }
 // On the map the card goes beside its building, wherever it hides the fewest other buildings and
 // the least belt. The spot is kept while the map and the selection stay the same, so it does not hop about.
+// Boxes are { x, y, w, h } from the top left.
+const hits = (a, b, m = 0) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m;
+// The count on each stretch of wire: out beside the wire where there is a gap between buildings, else
+// on the belt, as near the middle of the stretch as it can be clear of every building and other count.
+// Nothing may cover these: they are drawn last, and the belt card, the "Stopped" banner and the
+// messages all keep off them. Worked out again only when the map or the wiring changes.
+const TAG_W = 32, TAG_H = 20;
+let tagSpot = { key: '' };
+function wireTags(g, plots) {
+  const runs = wireRuns().runs, key = g.key + '/' + runs.map(r => r.join()).join('/');
+  if (tagSpot.key === key) return tagSpot.tags;
+  const N = S.slots.length, b = g.bs + 14, walls = plots.map(q => ({ x: q.bx - b / 2, y: q.by - b / 2, w: b, h: b })), tags = [];
+  for (const r of runs) {
+    let best = null; const mid = (r.length - 1) / 2;
+    for (const a of r.map((_, i) => i).sort((p, q) => Math.abs(p - mid) - Math.abs(q - mid))) for (const t of [0.5, 0.35, 0.65, 0.2, 0.8]) for (const o of [g.bw / 2 + 12, 0]) {
+      const q = at(g, (r[a] + t) / N), box = { x: q.x + q.nx * o - TAG_W / 2, y: q.y + q.ny * o - TAG_H / 2, w: TAG_W, h: TAG_H };
+      let bad = tags.filter(z => hits(box, z, 4)).length * 10 + walls.filter(z => hits(box, z)).length;
+      if (box.x < 2 || box.y < 54 || box.x + TAG_W > g.w - 2 || box.y + TAG_H > g.h - 2) bad += 5;
+      if (!best || bad < best.bad) best = { ...box, bad, run: r };
+    }
+    tags.push(best);
+  }
+  tagSpot = { key, tags }; return tags;
+}
+function drawTags(tags, hereW) {
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const t of tags) {
+    const n = runLoad(t.run), c = n > RUN_MAX ? css.bad : n === RUN_MAX ? css.warn : WIRE_C, on = hereW.has(t.run[0]);
+    ctx.font = `600 15px ${css.body}`;
+    ctx.fillStyle = on ? c : '#15181b'; ctx.strokeStyle = c; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(t.x, t.y, TAG_W, TAG_H, 5); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = on ? '#15181b' : c; ctx.fillText(`${n}/${RUN_MAX}`, t.x + TAG_W / 2, t.y + TAG_H / 2 + 1);
+  }
+}
+// The spot for a w by h box nearest to (x, y) that covers none of the boxes in keep.
+function clearSpot(g, w, h, x, y, keep, top = 54) {
+  let best = null; const x1 = Math.max(4, g.w - w - 4), y1 = Math.max(top, g.h - h - 4);
+  const test = (px, py) => {
+    const q = { x: Math.max(4, Math.min(x1, px)), y: Math.max(top, Math.min(y1, py)), w, h };
+    const bad = keep.filter(k => hits(q, k, 3)).length * 1e5 + Math.hypot(q.x - x, q.y - y);
+    if (!best || bad < best.bad) best = { ...q, bad };
+  };
+  test(x, y); if (best.bad < 1e5) return best;
+  for (let py = top; py <= y1; py += 4) for (let px = 4; px <= x1; px += 8) test(px, py);
+  return best;
+}
 let cardSpot = null;
-function drawMapCard(g, plots) {
-  const si = cardPlot(), rows = beltUse(si); if (!rows.length) return;
-  const size = cardSize(rows), { w, h } = size, p = plots[si], d = g.bs / 2 + 16, key = `${g.key}/${si}/${rows.map(r => r.dir + r.item).join()}`;
-  if (!cardSpot || cardSpot.key !== key || Math.abs(cardSpot.w - w) > 24) {
-    const pts = []; for (let i = 0; i < 400; i++) pts.push(at(g, i / 400));
+function drawMapCard(g, plots, tags) {
+  const si = cardPlot(), rows = beltUse(si); if (!rows.length) return null;
+  const size = cardSize(rows), { w, h } = size, p = plots[si], key = `${g.key}/${si}/${rows.map(r => r.dir + r.item).join()}/${tagSpot.key}`;
+  if (!cardSpot || cardSpot.key !== key || w > cardSpot.w) {
+    const cw = w + 12, pts = []; for (let i = 0; i < 400; i++) pts.push(at(g, i / 400));     // a little spare width, for longer counts
     let best = null;
-    for (const fx of [0, 0.5, 1]) for (const fy of [0, 0.5, 1]) {
-      if (fx === 0.5 && fy === 0.5) continue;
-      const cx = p.bx + (fx === 0 ? -d - w : fx === 1 ? d : -w / 2), cy = p.by + (fy === 0 ? -d - h : fy === 1 ? d : -h / 2);
-      const x = Math.max(4, Math.min(g.w - w - 4, cx)), y = Math.max(54, Math.min(g.h - h - 4, cy));
-      const over = (q, r) => q.x > x - r && q.x < x + w + r && q.y > y - r && q.y < y + h + r;
-      let bad = 0;
+    for (const far of [0, 25, 50, 80, 120, 170]) for (const fx of [0, 0.25, 0.5, 0.75, 1]) for (const fy of [0, 0.25, 0.5, 0.75, 1]) {
+      if (fx % 1 && fy % 1) continue;
+      const d = g.bs / 2 + 16 + far, cx = p.bx + (fx === 0 ? -d - cw : fx === 1 ? d : -cw * fx), cy = p.by + (fy === 0 ? -d - h : fy === 1 ? d : -h * fy);
+      const x = Math.max(4, Math.min(g.w - cw - 4, cx)), y = Math.max(54, Math.min(g.h - h - 4, cy)), box = { x, y, w: cw, h };
+      const over = (q, r) => q.x > x - r && q.x < x + cw + r && q.y > y - r && q.y < y + h + r;
+      let bad = far / 4 + 5000 * tags.filter(t => hits(box, t, 3)).length;
       plots.forEach((q, i) => { if (over({ x: q.bx, y: q.by }, g.bs / 2 + (i === si ? 8 : 0))) bad += i === si ? 1000 : 12; });
       for (const q of pts) if (over(q, g.bw / 2)) bad++;
       if (!best || bad < best.bad) best = { bad, x, y };
     }
-    cardSpot = { key, w, x: best.x, y: best.y };
+    if (best.bad >= 5000) best = clearSpot(g, cw, h, p.bx - cw / 2, p.by - h / 2, [...tags, { x: p.bx - g.bs / 2, y: p.by - g.bs / 2, w: g.bs, h: g.bs }]);
+    cardSpot = { key, w: cw, x: best.x, y: best.y };
   }
-  drawCard(rows, size, Math.max(4, Math.min(g.w - w - 4, cardSpot.x)), cardSpot.y);
+  drawCard(rows, size, cardSpot.x, cardSpot.y);
+  return { x: cardSpot.x, y: cardSpot.y, w: size.w, h };
+}
+// Messages sit at the bottom of the map, moved off the counts if they would cover one.
+function placeToast(g, keep) {
+  const el = $('toast'), st = el.style;
+  if (!g || !el.offsetWidth) { if (st.top) st.top = st.left = st.bottom = st.transform = ''; return null; }
+  const w = el.offsetWidth, h = el.offsetHeight, args = [g, w, h, (g.w - w) / 2, g.h - h - 10, keep];
+  let q = clearSpot(...args); if (q.bad >= 1e5) q = clearSpot(...args, 0);       // a crowded small map: over the order banner instead
+  st.transform = 'none'; st.bottom = 'auto'; st.left = q.x + 'px'; st.top = q.y + 'px';
+  return q;
 }
 const WIRE_C = '#e9a23b';
 function drawBolt(x, y, s, color) {
@@ -1325,29 +1382,24 @@ function draw() {
   ctx.fillStyle = css.haz; ctx.strokeStyle = '#14171a'; ctx.lineWidth = 2.5;
   ctx.beginPath(); ctx.moveTo(wx + tx * wr * 1.9, wy + ty * wr * 1.9); ctx.lineTo(wx - ty * wr * 0.9, wy + tx * wr * 0.9); ctx.lineTo(wx + ty * wr * 0.9, wy - tx * wr * 0.9); ctx.closePath(); ctx.fill(); ctx.stroke();
   ctx.beginPath(); ctx.arc(wx, wy, wr, 0, 7); ctx.fill(); ctx.stroke();
-  // how many machines each stretch of wire has, out of the most it can carry, at its middle wire:
-  // between two buildings if there is room, else on the belt
-  for (const r of wireRuns().runs) {
-    const n = runLoad(r), q = at(g, (r[Math.floor((r.length - 1) / 2)] + 0.5) / N), o = g.P / N - bs < 36 ? 0 : bw / 2 + 12, x = q.x + q.nx * o, y = q.y + q.ny * o;
-    const c = n > RUN_MAX ? css.bad : n === RUN_MAX ? css.warn : WIRE_C, on = hereW.has(r[0]);
-    ctx.font = `600 15px ${css.body}`;
-    ctx.fillStyle = on ? c : '#15181b'; ctx.strokeStyle = c; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.roundRect(x - 16, y - 10, 32, 20, 5); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = on ? '#15181b' : c; ctx.fillText(`${n}/${RUN_MAX}`, x, y + 1);
-  }
-  drawMapCard(g, plots);
+  const tags = wireTags(g, plots);
+  const card = drawMapCard(g, plots, tags);
   // the order, on a banner across the top
   const o = S.order, cx = g.w / 2, big = Math.max(18, Math.min(30, g.w / 34)), barW = Math.min(g.w * 0.5, 520);
   ctx.fillStyle = css.ink; ctx.font = `${big}px ${css.display}`;
   ctx.fillText(`ORDER ${o.idx + 1}   ${o.have} / ${o.need} ${pl(o.item).toUpperCase()}`, cx, 22, g.w * 0.9);
   ctx.fillStyle = '#15181b'; ctx.fillRect(cx - barW / 2, 40, barW, 8);
   ctx.fillStyle = css.haz; ctx.fillRect(cx - barW / 2, 40, barW * Math.min(1, o.have / o.need), 8);
+  let stop = null;
   if (ui.paused) {
     ctx.font = `${big}px ${css.display}`;
     const tw = Math.min(g.w * 0.9, ctx.measureText(STOP_MSG.toUpperCase()).width + 40);
-    ctx.fillStyle = 'rgba(21,24,27,.88)'; ctx.fillRect(cx - tw / 2, g.h / 2 - big, tw, big * 2);
-    ctx.fillStyle = css.bad; ctx.fillText(STOP_MSG.toUpperCase(), cx, g.h / 2 + 1, tw - 20);
+    ctx.fillStyle = 'rgba(21,24,27,.88)';
+    stop = clearSpot(g, tw, big * 2, cx - tw / 2, g.h / 2 - big, tags); ctx.fillRect(stop.x, stop.y, tw, big * 2);
+    ctx.fillStyle = css.bad; ctx.fillText(STOP_MSG.toUpperCase(), stop.x + tw / 2, stop.y + big + 1, tw - 20);
   }
+  drawTags(tags, hereW);
+  ui.boxes = { tags, card, stop, toast: placeToast(g, tags) };
 }
 
 /* ---------- walker's-eye view ---------- */
@@ -2237,6 +2289,7 @@ function boot(saved) {
     let rem = Math.min(0.25, (now - prev) / 1000) * (ui.fast ? 4 : 1); prev = now;
     if (!ui.paused) while (rem > 1e-6) { const h = Math.min(0.1, rem); advance(h); rem -= h; }
     render(); if (S.view === 'fp') drawFP(); else if (S.view === 'stats') drawStats(); else if (S.view === 'tech') drawTech(); else if (S.view === 'power') drawPower(); else if (S.view === 'goals') drawGoals(); else draw();
+    if (S.view !== 'top' && S.view) placeToast(null);
     const idle = ui.paused && ui.bld == null;          // the picked building's frame breathes, so it keeps the full rate
     schedule(now + 1000 / (idle ? IDLE_FPS : FPS) - 3);  // 3 ms early: the animation frame then waits for the next refresh
   };
