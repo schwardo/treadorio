@@ -19,7 +19,11 @@ The full rules are at [treador.io/rules](https://treador.io/rules/).
 
 ## Saving
 
-On treador.io your factory saves itself to the server under a private link, which the game shows under **Save code**. Open that link in another browser or device to carry on there. There are no accounts, so anyone with the link can open and change the factory.
+On treador.io your factory saves itself to the server.
+
+- **Signed in**, it is saved to your account, along with your achievements, which only signed-in players earn. An account is one provider's sign-in; two providers make two accounts.
+- **Signed out**, it is saved under a private link, shown under **Sign in or save code**. Anyone with the link can open and change that factory.
+- **Importing** a link or code while signed in copies that factory into your account. The original is not changed, and achievements are not copied.
 
 ## The code
 
@@ -30,8 +34,9 @@ The whole game is one self-contained page, `play/index.html`, with no build step
 | `index.html`, `rules/`, `about/`, `site.css` | The landing, rules and about pages |
 | `play/index.html` | The game |
 | `api/save.js`, `api/_lib/saves.js` | The save API, a Vercel function storing saves in Vercel Blob |
+| `api/auth/`, `api/_lib/auth.js` | Sign-in. No user database: the player's provider and id are in an encrypted cookie |
 | `dev/server.js` | A local stand-in for the site, with saves kept in memory |
-| `test/` | Tests for the save API |
+| `test/` | Tests for the save API and sign-in |
 
 ```
 npm install
@@ -40,3 +45,13 @@ npm test
 ```
 
 Opened straight from disk, `play/index.html` still works and saves to the browser's local storage only.
+
+## Sign-in settings
+
+| Variable | What it is |
+|---|---|
+| `AUTH_SECRET` | Random text that encrypts the cookies. Changing it signs everyone out |
+| `AUTH_ORIGIN` | The site's main address, such as `https://treador.io` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Also `DISCORD_` and `GITHUB_`. A provider is offered once both of its values are set |
+
+Each provider needs the callback address `<AUTH_ORIGIN>/api/auth/callback/<google, discord or github>`. The local server offers a pretend account instead.

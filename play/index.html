@@ -66,31 +66,23 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
 #touch .big{min-width:120px;font:24px var(--display);letter-spacing:.06em;color:var(--bad);border-color:var(--bad)}
 #touch .big.go{color:#1d1f21;background:var(--ok);border-color:var(--ok)}
 @media (pointer:coarse){#touch{display:flex}footer>span{display:none}footer button{min-height:44px;font-size:17px!important;padding:0 14px!important}}
-#view,#statsBtn,#techBtn,#powerBtn,#goalsBtn,#ideasBtn,#moveBtn,#reset{font:15px var(--body);color:var(--dim);background:none;border:1px solid var(--joint);border-radius:3px;padding:2px 10px;cursor:pointer}
+#view,#statsBtn,#techBtn,#powerBtn,#goalsBtn,#moveBtn,#reset{font:15px var(--body);color:var(--dim);background:none;border:1px solid var(--joint);border-radius:3px;padding:2px 10px;cursor:pointer}
 #reset:hover,#reset:focus-visible{color:var(--ink);border-color:var(--bad);outline:none}
-#view:hover,#view:focus-visible,#statsBtn:hover,#statsBtn:focus-visible,#techBtn:hover,#techBtn:focus-visible,#powerBtn:hover,#powerBtn:focus-visible,#goalsBtn:hover,#goalsBtn:focus-visible,#ideasBtn:hover,#ideasBtn:focus-visible,#moveBtn:hover,#moveBtn:focus-visible{color:var(--ink);border-color:var(--haz);outline:none}
+#view:hover,#view:focus-visible,#statsBtn:hover,#statsBtn:focus-visible,#techBtn:hover,#techBtn:focus-visible,#powerBtn:hover,#powerBtn:focus-visible,#goalsBtn:hover,#goalsBtn:focus-visible,#moveBtn:hover,#moveBtn:focus-visible{color:var(--ink);border-color:var(--haz);outline:none}
 [hidden]{display:none!important}
 #move textarea{width:100%;height:74px;font:13px/1.3 ui-monospace,monospace;color:var(--ink);background:var(--floor);border:2px solid var(--joint);border-radius:3px;padding:6px;resize:none}
 #move textarea:focus,#move input:focus{outline:none;border-color:var(--haz)}
 #move input{width:100%;font:15px/1.3 ui-monospace,monospace;color:var(--ink);background:var(--floor);border:2px solid var(--joint);border-radius:3px;padding:6px}
 #move{overflow-y:auto}
-#cloud{display:flex;flex-direction:column;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--joint)}
+#cloud,#cloud>div{display:flex;flex-direction:column;gap:8px}#cloud{padding-bottom:10px;border-bottom:1px solid var(--joint)}
+#signins{display:flex;flex-wrap:wrap;gap:8px}
 #move h2{margin:0}
 #moveBox[open]{display:flex;flex-direction:column;gap:8px}
 #moveBox summary{font:22px/1.1 var(--display);letter-spacing:.04em;color:var(--ink);cursor:pointer}
 #move button{align-self:flex-start;font:600 17px var(--body);color:#1d1f21;background:var(--haz);border:0;border-radius:3px;padding:6px 14px;cursor:pointer}
 #move button:focus-visible{outline:2px solid var(--ink)}
-#ideas,#move{position:absolute;top:12px;right:12px;width:min(540px,calc(100% - 24px));max-height:calc(100% - 24px);display:flex;flex-direction:column;gap:8px;padding:14px 16px;background:var(--floor2);border:2px solid var(--haz);border-radius:4px}
-#ideas p,#move p{margin:0;color:var(--dim);font-size:16px}
-#ideaText{width:100%;font:20px var(--body);color:var(--ink);background:var(--floor);border:2px solid var(--joint);border-radius:3px;padding:8px 10px}
-#ideaText:focus{outline:none;border-color:var(--haz)}
-#ideaList{list-style:none;margin:0;padding:0;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
-#ideaList li{display:flex;gap:10px;align-items:flex-start;padding:5px 8px;background:var(--floor)}
-#ideaList label{flex:1;display:flex;gap:10px;align-items:flex-start;cursor:pointer}
-#ideaList input{width:20px;height:20px;margin:3px 0 0;accent-color:var(--haz);flex:none}
-#ideaList li.done span{color:var(--dim);text-decoration:line-through}
-#ideaList button{flex:none;font:15px var(--body);color:var(--dim);background:none;border:1px solid var(--joint);border-radius:3px;padding:1px 8px;cursor:pointer}
-#ideaList button:hover,#ideaList button:focus-visible{color:var(--ink);border-color:var(--bad);outline:none}
+#move{position:absolute;top:12px;right:12px;width:min(540px,calc(100% - 24px));max-height:calc(100% - 24px);display:flex;flex-direction:column;gap:8px;padding:14px 16px;background:var(--floor2);border:2px solid var(--haz);border-radius:4px}
+#move p{margin:0;color:var(--dim);font-size:16px}
 @media (max-width:820px){#panel{grid-template-columns:1fr;grid-template-rows:none;height:auto;overflow:visible}#opts{grid-template-columns:repeat(2,minmax(0,1fr))}body{overflow:auto}main{flex:none;height:300px}}
 </style>
 </head>
@@ -109,19 +101,32 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
   <div id="toast" role="status"></div>
   <div id="move" hidden>
     <div id="cloud" hidden>
-      <h2>Save code</h2>
-      <p>This factory is saved on the server, and this link opens it. Bookmark the link, or open it in another browser or device to carry on there. Keep it to yourself: anyone who has it can load and change this factory, and without it the save cannot be found again.</p>
-      <input id="cloudCode" type="text" readonly aria-label="The link to this factory">
-      <button id="cloudCopy" type="button">Copy the link</button>
-      <p>To switch this browser to another factory, paste its link or code here. That replaces the factory in this browser.</p>
-      <input id="cloudIn" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder="https://treador.io/play/#XXXXX-XXXXX-XXXXX-XXXXX" aria-label="A link or save code from another browser">
-      <button id="cloudUse" type="button">Load that factory</button>
+      <h2 id="acctTitle">Account</h2>
+      <p id="acctText"></p>
+      <div id="signins"></div>
+      <div id="guestBox">
+        <h2>Save code</h2>
+        <p>Without an account, this factory is saved on the server under this link. Bookmark the link, or open it in another browser or device to carry on there. Keep it to yourself: anyone who has it can load and change this factory, and without it the save cannot be found again.</p>
+        <input id="cloudCode" type="text" readonly aria-label="The link to this factory">
+        <button id="cloudCopy" type="button">Copy the link</button>
+        <p>To switch this browser to another factory, paste its link or code here. That replaces the factory in this browser.</p>
+        <input id="cloudIn" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder="https://treador.io/play/#XXXXX-XXXXX-XXXXX-XXXXX" aria-label="A link or save code from another browser">
+        <button id="cloudUse" type="button">Load that factory</button>
+      </div>
+      <div id="playerBox" hidden>
+        <h2>Import a factory</h2>
+        <p>This copies a factory into your account in place of the one you have there. The original stays as it is under its save code. Achievements are not copied: from then on, only what you do yourself counts.</p>
+        <button id="importHere" type="button">Import this browser's signed-out factory</button>
+        <input id="importIn" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder="https://treador.io/play/#XXXXX-XXXXX-XXXXX-XXXXX" aria-label="The link or save code of the factory to import">
+        <button id="importCode" type="button">Import from save code</button>
+      </div>
       <p id="cloudMsg" role="status"></p>
       <button id="cloudKeep" type="button" hidden>Keep the factory in this browser instead</button>
+      <button id="signOut" type="button" hidden>Sign out</button>
     </div>
     <details id="moveBox" open>
     <summary>Move this factory to another copy of the page</summary>
-    <p>1. In the copy you are leaving, copy this text. It holds the factory, and any to-do list and sessions kept only in that browser.</p>
+    <p>1. In the copy you are leaving, copy this text. It holds the whole factory.</p>
     <textarea id="moveOut" readonly aria-label="This factory as text"></textarea>
     <button id="moveCopy" type="button">Copy it</button>
     <p>2. In the copy you are moving to, paste it here and load it. That replaces the factory there.</p>
@@ -129,12 +134,6 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
     <button id="moveLoad" type="button">Load the pasted factory</button>
     <p id="moveMsg" role="status">Esc closes this.</p>
     </details>
-  </div>
-  <div id="ideas" hidden>
-    <h2>To do on your track</h2>
-    <input id="ideaText" type="text" maxlength="300" autocomplete="off" placeholder="Something to fix or build next time round, then Enter" aria-label="New to-do item">
-    <p id="ideaNote">Enter saves it. Esc or Tab closes this.</p>
-    <ul id="ideaList"></ul>
   </div>
 </main>
 <section id="panel">
@@ -171,13 +170,11 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
   <span><kbd>G</kbd> achievements</span>
   <span><kbd>L</kbd> wire ahead <kbd>C</kbd> connect here</span>
   <span><kbd>B</kbd> buildings, then <kbd>&uarr;</kbd> <kbd>&darr;</kbd></span>
-  <span><kbd>Tab</kbd> to-do list</span>
   <button id="view" type="button">Switch view</button>
   <button id="statsBtn" type="button">Production charts</button>
   <button id="techBtn" type="button">Tech tree</button>
   <button id="powerBtn" type="button">Power</button>
   <button id="goalsBtn" type="button">Achievements</button>
-  <button id="ideasBtn" type="button">To do</button>
   <button id="moveBtn" type="button">Move factory</button>
   <button id="reset" type="button">New factory</button>
 </footer>
@@ -522,24 +519,29 @@ function unlocks() {
 }
 
 /* ---------- achievements ----------
-   Kept with the factory (S.ach: id -> walking time it was earned), so a new factory starts again.
-   Each has a target and a count so far, in the same unit; an earned one stays earned. */
+   Earned by a signed-in player and kept with the account (player.ach: id -> when, in ms), so they
+   outlast any one factory; signed out, none are earned. Each has a target and a count so far, in
+   the same unit. An imported factory counts only from the import: S.base holds its totals at that
+   point, and S.had the one-off things it already met, which it can no longer earn. */
+let player = null;   // { id, name, provider, ach } while signed in
+const since = k => (S[k] || 0) - ((S.base && S.base[k]) || 0), ordersSince = () => S.order.idx - ((S.base && S.base.orders) || 0);
+const endless = () => Math.max(0, S.order.idx - ORDERS.length) - Math.max(0, ((S.base && S.base.orders) || 0) - ORDERS.length);
 const mj = kj => { const v = (kj || 0) / 1000; return v < 10 ? (Math.floor(v * 10) / 10).toFixed(1) : String(Math.floor(v)); };
-const miles = () => S.walked / 1609.344;
-const cycles = () => Math.max(0, Math.floor((S.order.idx - ORDERS.length) / ENDLESS.length));
+const miles = () => since('walked') / 1609.344;
+const cycles = () => Math.floor(endless() / ENDLESS.length);
 const onPower = () => S.slots.filter(sl => crafts(sl.m) && sl.m.on).length;
 const money = v => '$' + Math.floor(v).toLocaleString('en-US');
 const ACH = [
-  { id: 'order1', name: 'Open for business', what: 'Fill the first order', need: 1, have: () => S.order.idx },
-  { id: 'catalog', name: 'Full catalogue', what: 'Fill one order for every product', need: ORDERS.length, have: () => S.order.idx },
-  { id: 'cycle1', name: 'Repeat business', what: 'Complete a cycle of the repeating orders', need: ENDLESS.length, have: () => Math.max(0, S.order.idx - ORDERS.length) },
+  { id: 'order1', name: 'Open for business', what: 'Fill the first order', need: 1, have: ordersSince },
+  { id: 'catalog', name: 'Full catalogue', what: 'Fill one order for every product', need: ORDERS.length, have: ordersSince },
+  { id: 'cycle1', name: 'Repeat business', what: 'Complete a cycle of the repeating orders', need: ENDLESS.length, have: endless },
   { id: 'cycle3', name: 'Standing order', what: 'Complete 3 cycles of the repeating orders', need: 3, have: cycles },
-  { id: 'sell1', name: 'Market stall', what: 'Sell $500 of goods at markets', need: 500, have: () => S.soldFor || 0, fmt: money },
-  { id: 'sell2', name: 'Wholesaler', what: 'Sell $5,000 of goods at markets', need: 5000, have: () => S.soldFor || 0, fmt: money },
-  { id: 'sell3', name: 'Tycoon', what: 'Sell $25,000 of goods at markets', need: 25000, have: () => S.soldFor || 0, fmt: money },
+  { id: 'sell1', name: 'Market stall', what: 'Sell $500 of goods at markets', need: 500, have: () => since('soldFor'), fmt: money },
+  { id: 'sell2', name: 'Wholesaler', what: 'Sell $5,000 of goods at markets', need: 5000, have: () => since('soldFor'), fmt: money },
+  { id: 'sell3', name: 'Tycoon', what: 'Sell $25,000 of goods at markets', need: 25000, have: () => since('soldFor'), fmt: money },
   { id: 'power10', name: 'On the grid', what: 'Run 10 machines on power at once', need: 10, have: onPower },
-  { id: 'export1', name: 'Lights on', what: 'Send 10 MJ of spare power to the depot', need: 10000, have: () => S.exported || 0, fmt: v => mj(v) + ' MJ' },
-  { id: 'export2', name: 'Power company', what: 'Send 100 MJ of spare power to the depot', need: 100000, have: () => S.exported || 0, fmt: v => mj(v) + ' MJ' },
+  { id: 'export1', name: 'Lights on', what: 'Send 10 MJ of spare power to the depot', need: 10000, have: () => since('exported'), fmt: v => mj(v) + ' MJ' },
+  { id: 'export2', name: 'Power company', what: 'Send 100 MJ of spare power to the depot', need: 100000, have: () => since('exported'), fmt: v => mj(v) + ' MJ' },
   { id: 'ring', name: 'One big circuit', what: 'Wire the whole loop, with 10 machines on power', need: () => S.slots.length, have: () => { const dead = deadWires(), n = S.slots.filter((sl, i) => sl.w && !dead.has(i)).length; return onPower() < 10 ? Math.min(n, S.slots.length - 1) : n; }, fmt: v => `${v} wires` },
   { id: 'loop', name: 'The long way round', what: `Extend the loop to ${MAXSLOTS} plots`, need: MAXSLOTS, have: () => S.slots.length },
   { id: 'lane3', name: 'Three lanes', what: 'Build the third belt lane', need: 3, have: () => lanes().length },
@@ -547,16 +549,24 @@ const ACH = [
   { id: 'walk26', name: 'Marathon', what: 'Walk 26.2 miles in this factory', need: 26.2, have: miles, fmt: v => v.toFixed(1) + ' mi' },
 ];
 const achNeed = a => typeof a.need === 'function' ? a.need() : a.need;
-const achCount = () => ACH.filter(a => S.ach && S.ach[a.id] != null).length;
-// Looked at once a second while walking. A factory from before achievements gets the ones it has
-// already met in one message; its market income is worked out from what its markets have sold.
+const achCount = () => player ? ACH.filter(a => player.ach[a.id] != null).length : 0;
+const achMet = a => a.have() >= achNeed(a), achLost = a => !!(S.had && S.had.includes(a.id));
+// Market income in a factory from before it was counted: worked out from what its markets have sold.
+function soldInit() { if (S.soldFor == null) S.soldFor = S.slots.reduce((n, sl) => n + (sl.m && sl.m.type === 'market' ? (sl.m.sold || 0) * price(sl.m.recipe) : 0), 0); }
+// Looked at once a second while walking.
 function achCheck() {
-  const first = !S.ach; if (first) S.ach = {};
-  if (S.soldFor == null) S.soldFor = S.slots.reduce((n, sl) => n + (sl.m && sl.m.type === 'market' ? (sl.m.sold || 0) * price(sl.m.recipe) : 0), 0);
-  const got = ACH.filter(a => S.ach[a.id] == null && a.have() >= achNeed(a));
-  for (const a of got) S.ach[a.id] = first && S.t > 1 ? -1 : S.t;   // -1: earned before achievements were kept, time unknown
+  soldInit();
+  if (!player) return;
+  const got = ACH.filter(a => player.ach[a.id] == null && !achLost(a) && achMet(a));
+  for (const a of got) player.ach[a.id] = Date.now();
   if (got.length === 1) flash(`Achievement: ${got[0].name}. ${got[0].what}.`);
-  else if (got.length) flash(first ? `This factory has already earned ${got.length} achievements. Press G to see them.` : `Achievements: ${got.map(a => a.name).join(', ')}.`);
+  else if (got.length) flash(`Achievements: ${got.map(a => a.name).join(', ')}.`);
+}
+// Make S, a factory from elsewhere, count for achievements only from here on.
+function achRebase() {
+  delete S.ach; delete S.base; delete S.had; soldInit();
+  S.had = ACH.filter(a => ['power10', 'ring', 'loop', 'lane3'].includes(a.id) && achMet(a)).map(a => a.id);
+  S.base = { orders: S.order.idx, soldFor: S.soldFor, exported: S.exported || 0, walked: S.walked };
 }
 
 /* ---------- simulation ---------- */
@@ -737,7 +747,7 @@ function advance(dt) {
   S.payAcc = (S.payAcc || 0) + d * (S.incline || 0) / 100 * CLIMB_PAY;
   while (S.payAcc >= 1) { S.payAcc -= 1; S.credits++; }
   gridStep(dt);
-  if (!S.ach || Math.floor(S.t) !== Math.floor(S.t - dt)) achCheck();
+  if (Math.floor(S.t) !== Math.floor(S.t - dt)) achCheck();
   for (const sl of S.slots) tickMachine(sl, dt);
   S.beltT += dt;
   const st = stats(); st.acc += dt;
@@ -1021,7 +1031,9 @@ function bldRow(g) {
 }
 
 /* ---------- saving ---------- */
-function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {} }
+function save() {
+  try { localStorage.setItem(player ? PLAYER_SAVE : SAVE_KEY, JSON.stringify(player ? { id: player.id, at: cloud.at, S, ach: player.ach } : S)); } catch (e) {}
+}
 function load() { try { const d = JSON.parse(localStorage.getItem(SAVE_KEY)); return d && d.v === 1 && Array.isArray(d.slots) ? d : null; } catch (e) { return null; } }
 
 /* ---------- drawing ---------- */
@@ -1843,20 +1855,21 @@ function drawGoals() {
   const text = (t, x, y, font, color, align, maxW) => { ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align || 'left'; ctx.fillText(t, x, y, maxW); };
   const pad = 18, gap = 10, top = 48, cols = w < 700 ? 2 : 3, rows = Math.ceil(ACH.length / cols);
   const cw = (w - 2 * pad - (cols - 1) * gap) / cols, ch = Math.min(92, (h - top - 12 - (rows - 1) * gap) / rows), k = Math.min(1, ch / 76);
-  text(`ACHIEVEMENTS   ${achCount()} / ${ACH.length}`, pad, 26, `20px ${css.display}`, css.ink);
-  if (ui.paused) text(STOP_MSG, w - pad, 26, `600 16px ${css.body}`, css.bad, 'right', w * 0.5);
+  text(player ? `ACHIEVEMENTS   ${achCount()} / ${ACH.length}` : 'ACHIEVEMENTS', pad, 26, `20px ${css.display}`, css.ink);
+  if (!player) text(ONLINE ? 'Sign in to earn these. Use the Sign in button below.' : 'These are earned with an account at treador.io.', w / 2, 26, `600 16px ${css.body}`, css.haz, 'center', w * 0.5);
+  if (ui.paused && player) text(STOP_MSG, w - pad, 26, `600 16px ${css.body}`, css.bad, 'right', w * 0.5);
   ACH.forEach((a, i) => {
-    const x = pad + Math.floor(i / rows) * (cw + gap), y = top + (i % rows) * (ch + gap), at = S.ach && S.ach[a.id], done = at != null;
+    const x = pad + Math.floor(i / rows) * (cw + gap), y = top + (i % rows) * (ch + gap), at = player && player.ach[a.id], done = at != null, lost = !done && achLost(a);
     const need = achNeed(a), have = Math.min(need, a.have()), fmt = a.fmt || String, ix = x + 14, iw = cw - 28;
     ctx.fillStyle = css.floor2; ctx.fillRect(x, y, cw, ch);
     ctx.fillStyle = done ? css.haz : css.joint; ctx.fillRect(x, y, 5, ch);
-    const note = done ? (at < 0 ? 'Earned' : `Earned at ${Math.floor(at / 60)} min`) : `${fmt(have)} / ${fmt(need)}`, nf = `600 ${Math.round(15 * k)}px ${css.body}`;
+    const note = done ? `Earned ${new Date(at).toLocaleDateString()}` : !player ? '' : lost ? 'Already met when imported' : `${fmt(have)} / ${fmt(need)}`, nf = `600 ${Math.round(15 * k)}px ${css.body}`;
     ctx.font = nf; const nw = ctx.measureText(note).width;
     text(note, x + cw - 14, y + ch * 0.27, nf, done ? css.haz : css.dim, 'right');
     text(a.name, ix, y + ch * 0.27, `600 ${Math.round(19 * k)}px ${css.body}`, css.ink, 'left', iw - nw - 10);
     text(a.what, ix, y + ch * 0.58, `400 ${Math.round(16 * k)}px ${css.body}`, css.dim, 'left', iw);
     ctx.fillStyle = '#15181b'; ctx.fillRect(ix, y + ch * 0.82, iw, 5);
-    ctx.fillStyle = done ? css.haz : css.ok; ctx.fillRect(ix, y + ch * 0.82, iw * (done ? 1 : have / need), 5);
+    ctx.fillStyle = done ? css.haz : css.ok; ctx.fillRect(ix, y + ch * 0.82, iw * (done ? 1 : player && !lost ? Math.max(0, have / need) : 0), 5);
   });
 }
 
@@ -1874,6 +1887,7 @@ function render() {
   put('statsBtn', S.view === 'stats' ? 'Hide production charts' : 'Production charts');
   put('techBtn', S.view === 'tech' ? 'Hide tech tree' : 'Tech tree');
   put('powerBtn', S.view === 'power' ? 'Hide power' : 'Power');
+  if (ONLINE) put('moveBtn', player ? 'Account' : 'Sign in or save code');
   put('goalsBtn', S.view === 'goals' ? 'Hide achievements' : 'Achievements');
   put('sPace', S.mph.toFixed(1) + ' mph' + (ui.fast ? ' &times;4' : ''));
   const pay = walkPay();
@@ -1913,124 +1927,17 @@ function render() {
   put('todoList', html);
   put('toast', Date.now() - ui.msgT < 6000 ? ui.msg : '');
 }
-/* ---------- ideas: a checklist jotted mid-walk, worked through afterwards ---------- */
-// Kept in the artifact's database when the page has one, so the list outlives the browser
-// and can be read back later. Opened as a plain file, it falls back to this browser's storage.
-const IDEAS_KEY = 'treadline-ideas';
-let ideas = [], ideaDb = null, ideaNote = '';
-function ideasLocal() { try { return JSON.parse(localStorage.getItem(IDEAS_KEY)) || []; } catch (e) { return []; } }
-function ideasKeep() { if (!ideaDb) { try { localStorage.setItem(IDEAS_KEY, JSON.stringify(ideas)); } catch (e) {} cloudPush(); } }
-function renderIdeas() {
-  const ul = $('ideaList'); ul.textContent = '';
-  for (const it of ideas) {
-    const li = document.createElement('li'), label = document.createElement('label'), box = document.createElement('input');
-    const span = document.createElement('span'), del = document.createElement('button');
-    box.type = 'checkbox'; box.checked = !!it.done; box.id = 'idea-' + it.id;
-    box.addEventListener('change', () => ideaSet(it.id, box.checked));
-    span.textContent = String(it.text || '');
-    del.type = 'button'; del.textContent = 'Remove'; del.addEventListener('click', () => ideaRemove(it.id));
-    if (it.done) li.className = 'done';
-    label.append(box, span); li.append(label, del); ul.append(li);
-  }
-  const open = ideas.filter(i => !i.done).length;
-  $('ideasBtn').textContent = open ? `To do (${open})` : 'To do';
-  $('ideaNote').textContent = (ideaNote || 'Enter saves it. Esc or Tab closes this.') + ' ' + sessNote;
-}
-function ideaFail() { ideaNote = 'That did not save. Check the connection and try again.'; renderIdeas(); }
-function ideaAdd(text) {
-  const id = 'i' + Date.now().toString(36), row = { text, done: false, at: Date.now() };
-  if (ideaDb) ideaDb.doc('ideas/' + id).set(row).catch(ideaFail);
-  else { ideas.push({ id, ...row }); ideasKeep(); renderIdeas(); }
-}
-function ideaSet(id, done) {
-  if (ideaDb) ideaDb.doc('ideas/' + id).update({ done }).catch(ideaFail);
-  else { const it = ideas.find(i => i.id === id); if (it) it.done = done; ideasKeep(); renderIdeas(); }
-}
-function ideaRemove(id) {
-  if (ideaDb) ideaDb.doc('ideas/' + id).delete().catch(ideaFail);
-  else { ideas = ideas.filter(i => i.id !== id); ideasKeep(); renderIdeas(); }
-}
-function ideasToggle(show) {
-  const box = $('ideas'); box.hidden = show == null ? !box.hidden : !show;
-  if (box.hidden) $('ideaText').blur(); else $('ideaText').focus();
-}
-async function ideasInit() {
-  ideas = ideasLocal(); renderIdeas();
-  $('ideaText').addEventListener('keydown', e => {
-    if (e.key !== 'Enter') return;
-    const t = e.target.value.trim(); if (t) ideaAdd(t);
-    e.target.value = ''; ideasToggle(false);
-  });
-  $('ideasBtn').addEventListener('click', () => ideasToggle());
-  if (ONLINE) { ideaNote = ''; sessNote = 'The to-do list and the session log are saved with your save code.'; renderIdeas(); return; }
-  // The viewer may attach window.claude after this script starts, and use() can take a while to answer.
-  let db = null, why = 'this copy of the page has no saved-data service';
-  ideaNote = 'Saved in this browser for now; looking for the saved list.'; renderIdeas();
-  for (let i = 0; i < 80 && !(window.claude && window.claude.use); i++) await new Promise(r => setTimeout(r, 250));
-  if (window.claude && window.claude.use) {
-    try { db = await window.claude.use('db'); if (!db) why = 'the viewer did not grant the saved list'; }
-    catch (e) { why = 'the saved list failed to load'; }
-  }
-  if (!db) { ideaNote = `Saved in this browser only (${why}).`; renderIdeas(); return; }
-  const waiting = ideasLocal(); ideaDb = db; sessNote = 'Session log not saved yet.';
-  sessSave();
-  for (const it of waiting) { const { id, ...row } = it; try { await db.doc('ideas/' + id).set(row); } catch (e) {} }
-  try { localStorage.removeItem(IDEAS_KEY); } catch (e) {}
-  db.collection('ideas').onSnapshot(snap => {
-    ideas = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.at || 0) - (b.at || 0));
-    ideaNote = ''; renderIdeas();
-  }, () => { ideaDb = null; ideaNote = 'The saved list cannot be reached. New items stay in this browser for now.'; renderIdeas(); });
-}
-/* ---------- session log ---------- */
-// One record per walking session, plus the factory as it stands, written to the artifact's
-// database (and mirrored in this browser). A reload within 10 minutes continues the session.
-const SESS_KEY = 'treadline-session', SESS_LOG = 'treadline-sessions';
-let sess = null, sessBusy = false, sessNote = 'Session log is kept in this browser only.';
-function sessBegin(adoptOnly) {
-  let c = null; try { c = JSON.parse(localStorage.getItem(SESS_KEY)); } catch (e) {}
-  const now = Date.now();
-  if (c && c.id && now - c.end < 600000 && S.t >= c.t0 && S.walked >= c.w0) sess = c;
-  else if (!adoptOnly) sess = { id: 's' + now.toString(36), start: now, end: now, t0: S.t, w0: S.walked, o0: S.order.idx };
-  if (sess) ui.session = S.walked - sess.w0;
-}
-function factorySummary() {
-  const o = S.order;
-  return { order: o.idx + 1, orderProgress: `${o.have} of ${o.need} ${pl(o.item)}`, credits: S.credits, plots: S.slots.length,
-    machines: S.slots.filter(sl => sl.m && sl.m.type !== 'hq').length, beltLimit: S.qoff ? null : quotaNow(),
-    totalMiles: +(S.walked / 1609.344).toFixed(3), totalWalkMin: +(S.t / 60).toFixed(1) };
-}
-function sessSave() {
-  const now = Date.now(), state = JSON.parse(JSON.stringify(S)), db = ideaDb;
-  cloudPush();
-  if (db && !sessBusy) {
-    sessBusy = true;
-    const jobs = [db.doc('factory/current').set({ at: now, ...factorySummary(), state })];
-    if (sess && S.walked - sess.w0 >= 1) jobs.push(db.doc('sessions/' + sess.id).set(sessRow(now)));
-    Promise.all(jobs).then(() => { sessNote = 'Session log saved at ' + new Date().toLocaleTimeString() + '.'; },
-      e => { sessNote = 'Session log did not save (' + ((e && e.code) || 'error') + ').'; }).then(() => { sessBusy = false; renderIdeas(); });
-  }
-  if (!sess) return;
-  sess.end = now;
-  try {
-    localStorage.setItem(SESS_KEY, JSON.stringify(sess));
-    const log = JSON.parse(localStorage.getItem(SESS_LOG)) || {};
-    log[sess.id] = sessRow(now); localStorage.setItem(SESS_LOG, JSON.stringify(log));
-  } catch (e) {}
-}
-function sessRow(now) {
-  return { start: sess.start, end: now, startedAt: new Date(sess.start).toISOString(),
-    walkMin: +((S.t - sess.t0) / 60).toFixed(1), miles: +((S.walked - sess.w0) / 1609.344).toFixed(3), mph: S.mph, incline: S.incline || 0,
-    ordersFilled: S.order.idx - sess.o0, ...factorySummary() };
-}
-function sessEnd() { sessSave(); sess = null; ui.session = 0; try { localStorage.removeItem(SESS_KEY); } catch (e) {} }
-/* ---------- saving to the server under a save code ---------- */
-// Only on the hosted site (treador.io). The browser makes up a random code the first time and
-// the server keeps one save per code: the factory, the ideas and the session log. There are no
-// accounts yet, so the code is the whole key. Each save says which earlier save it follows
-// (`prev`); if another browser has saved since, the server refuses and this page says so.
+/* ---------- saving to the server ---------- */
+// Only on the hosted site (treador.io). Signed out, the browser makes up a random save code and the
+// server keeps one factory per code; the code is the whole key. Signed in, the server keeps one
+// factory and the achievements for the account, and the address bar carries no code. The two are
+// kept apart, in the browser as well: signing in leaves the signed-out factory where it was, and
+// importing it (or any code) into the account makes a copy. Each save says which earlier save it
+// follows (`prev`); if another browser has saved since, the server refuses and this page says so.
 const ONLINE = typeof location !== 'undefined' && /^treador\.io$|\.vercel\.app$|^localhost$/.test(location.hostname);
+const PLAYER_KEY = 'treadorio-player', PLAYER_SAVE = 'treadorio-player-save';
 const CODE_KEY = 'treadorio-code', SYNC_KEY = 'treadorio-sync', CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const cloud = { code: null, at: null, ready: false, busy: false, again: false, hold: false, stale: null, sent: '', note: 'Nothing is saved yet. The first save happens once you start walking.' };
+const cloud = { code: null, at: null, ready: false, busy: false, again: false, hold: false, stale: null, sent: '', providers: [], note: 'Nothing is saved yet. The first save happens once you start walking.' };
 function codeNew() {
   const b = crypto.getRandomValues(new Uint8Array(20));
   return codeClean(Array.from(b, x => CODE_ABC[x & 31]).join(''));
@@ -2049,17 +1956,20 @@ const cloudUrl = () => location.origin + location.pathname + '#' + cloud.code;
 // Keep the address bar on the factory's own link, so the page can be bookmarked or shared as it is.
 function cloudLink() { try { history.replaceState(null, '', '#' + cloud.code); } catch (e) {} if (!$('cloud').hidden) $('cloudCode').value = cloudUrl(); }
 function cloudSay(text) { cloud.note = text; if (typeof document !== 'undefined') { $('cloudMsg').textContent = text; $('cloudKeep').hidden = cloud.stale == null; } }
-function cloudShow() { $('cloud').hidden = false; $('cloudCode').value = cloud.code ? cloudUrl() : ''; cloudSay(cloud.note); }
-function cloudRemember() { try { localStorage.setItem(CODE_KEY, cloud.code); localStorage.setItem(SYNC_KEY, JSON.stringify({ code: cloud.code, at: cloud.at })); } catch (e) {} }
+function cloudShow() { $('cloud').hidden = false; $('cloudCode').value = cloud.code ? cloudUrl() : ''; acctShow(); cloudSay(cloud.note); }
+function acctShow() {
+  $('guestBox').hidden = !!player; $('playerBox').hidden = $('signOut').hidden = !player; $('signins').hidden = !!player;
+  $('acctText').textContent = player ? `Signed in with ${player.provider} as ${player.name}. This factory and your achievements are saved to that account.`
+    : cloud.providers.length ? 'Sign in to keep a factory in your account and earn achievements. Each way of signing in is an account of its own, so use the same one every time.'
+    : 'Signing in is not available right now.';
+  $('importHere').hidden = !player || !guestFactory();
+}
+function cloudRemember() { if (player) { save(); return; } try { localStorage.setItem(CODE_KEY, cloud.code); localStorage.setItem(SYNC_KEY, JSON.stringify({ code: cloud.code, at: cloud.at })); } catch (e) {} }
 function cloudCall(method, code, body) {
-  return fetch('/api/save', { method, cache: 'no-store', headers: { authorization: 'Bearer ' + code, 'content-type': 'application/json' }, body: body && JSON.stringify(body) })
+  return fetch('/api/save', { method, cache: 'no-store', headers: Object.assign({ 'content-type': 'application/json' }, code ? { authorization: 'Bearer ' + code } : {}), body: body && JSON.stringify(body) })
     .then(async r => ({ status: r.status, body: await r.json().catch(() => ({})) }));
 }
-function cloudDoc() {
-  const log = localLog(), ids = Object.keys(log).sort().slice(-400), kept = {};
-  for (const id of ids) kept[id] = log[id];
-  return { S, ideas, log: kept };
-}
+const cloudDoc = () => player ? { S, ach: player.ach } : { S };
 async function cloudPush() {
   if (!ONLINE || !cloud.ready || cloud.hold || cloud.stale != null) return;
   if (cloud.at == null && !S.t) return; // an untouched new factory is not worth a save
@@ -2068,12 +1978,16 @@ async function cloudPush() {
   if (text === cloud.sent) return;
   cloud.busy = true;
   try {
-    const r = await cloudCall('PUT', cloud.code, { prev: cloud.at, data });
+    const r = await cloudCall('PUT', player ? null : cloud.code, { prev: cloud.at, data, player: player ? player.id : undefined });
     if (r.status === 200) { cloud.at = r.body.at; cloud.sent = text; cloudRemember(); cloudSay('Saved to the server at ' + new Date().toLocaleTimeString() + '.'); }
     else if (r.status === 409) {
       cloud.stale = r.body.at;
       cloudSay('Another browser has saved this factory since this page loaded it, so this page has stopped saving. Reload the page to carry on from that save.');
-      ui.msg = 'Not saving: this factory was saved from another browser. Open Save code.'; ui.msgT = Date.now();
+      ui.msg = 'Not saving: this factory was saved from another browser. Open ' + (player ? 'Account' : 'Sign in or save code') + '.'; ui.msgT = Date.now();
+    }
+    else if (r.status === 401 && player) {
+      cloudSay('You are signed out, so this is only kept in this browser. Reload the page and sign in again to save it.');
+      ui.msg = 'Not saving to your account: you are signed out. Open Account.'; ui.msgT = Date.now();
     }
     else cloudSay('The server did not take the save (' + (r.body.error || r.status) + '). It is still kept in this browser.');
   } catch (e) { cloudSay('The server could not be reached. The factory is kept in this browser and will be sent when it can be.'); }
@@ -2081,17 +1995,77 @@ async function cloudPush() {
   if (cloud.again) { cloud.again = false; cloudPush(); }
 }
 // Put a save from the server in place of what this browser holds.
+// Swap the factory being played for another one, stopped.
+function swap(d) { S = d; powerMigrate(); ui.paused = true; ui.sub = ui.bld = null; ui.lastSel = -1; ui.session = 0; }
 function cloudApply(doc) {
-  const d = doc.data;
-  cloud.hold = true;
-  sessEnd(); S = d.S; powerMigrate(); ui.paused = true; ui.sub = null; ui.lastSel = -1; save();
-  ideas = (Array.isArray(d.ideas) ? d.ideas : []).filter(it => it && it.id)
-    .map(it => ({ id: String(it.id), text: String(it.text || ''), done: !!it.done, at: +it.at || Date.now() }));
-  ideasKeep(); renderIdeas();
-  try { localStorage.setItem(SESS_LOG, JSON.stringify(d.log && typeof d.log === 'object' ? d.log : {})); } catch (e) {}
-  cloud.hold = false; cloud.at = doc.at; cloud.stale = null; cloud.sent = JSON.stringify(cloudDoc()); cloudRemember();
+  swap(doc.data.S); if (player) player.ach = achClean(doc.data.ach);
+  cloud.at = doc.at; cloud.stale = null; cloud.sent = JSON.stringify(cloudDoc()); save(); cloudRemember();
 }
-const goodSave = doc => doc && doc.data && doc.data.S && doc.data.S.v === 1 && Array.isArray(doc.data.S.slots) && Array.isArray(doc.data.S.belt);
+function achClean(a) { const out = {}; for (const { id } of ACH) if (a && Number.isFinite(a[id])) out[id] = a[id]; return out; }
+const goodS = d => !!d && d.v === 1 && Array.isArray(d.slots) && Array.isArray(d.belt), goodSave = doc => !!doc && !!doc.data && goodS(doc.data.S);
+/* ---------- accounts ---------- */
+// The signed-out factory this browser holds, if any walking has been done in it.
+function guestFactory() { const d = load(); return goodS(d) && d.t ? d : null; }
+function playerLocal(id) { try { const d = JSON.parse(localStorage.getItem(PLAYER_SAVE)); return d && d.id === id && goodS(d.S) ? d : null; } catch (e) { return null; } }
+// Who this browser was last signed in as, so the page can open on their factory before the server answers.
+function playerHint() { try { const p = JSON.parse(localStorage.getItem(PLAYER_KEY)); return ONLINE && p && p.id ? p : null; } catch (e) { return null; } }
+function playerSet(p) {
+  const d = p && playerLocal(p.id);
+  player = p && { id: p.id, name: p.name, provider: p.provider, ach: achClean(d && d.ach) };
+  cloud.at = d && typeof d.at === 'number' ? d.at : null;
+  try { if (p) localStorage.setItem(PLAYER_KEY, JSON.stringify({ id: p.id, name: p.name, provider: p.provider })); else localStorage.removeItem(PLAYER_KEY); } catch (e) {}
+  return d ? d.S : p ? newGame() : load() || newGame();
+}
+async function playerStart() {
+  let r = null; try { r = await cloudCall('GET', null); } catch (e) {}
+  const linked = codeFind(location.hash);
+  if (r && r.status === 200 && goodSave(r.body)) {
+    if (r.body.at !== cloud.at) { cloudApply(r.body); cloudSay('Loaded your factory from your account.'); }
+  } else if (r && r.status === 404) {
+    cloud.at = null;
+    cloudSay(guestFactory() ? 'Your account has no factory yet. Start walking to begin a new one, or import the one from this browser.' : 'Your account has no factory yet. Start walking to begin one, or import one from its save code.');
+    if (!S.t) moveToggle(true);
+  } else cloudSay('Your account could not be reached. The factory is kept in this browser and will be sent when it can be.');
+  if (linked) playerLink(linked);
+}
+// A factory link opened while signed in: offer a copy, and leave both factories alone.
+function playerLink(code) {
+  try { history.replaceState(null, '', location.pathname); } catch (e) {}
+  moveToggle(true); $('importIn').value = code;
+  cloudSay('That link is to another factory. Press Import from save code to copy it into your account, or Esc to keep yours.');
+}
+// Importing replaces the account's factory, so when there is one to lose it takes a second press.
+let importArm = { key: null, t: 0 };
+function importOk(key) {
+  if (!S.t || (importArm.key === key && Date.now() - importArm.t < 8000)) { importArm.key = null; return true; }
+  importArm = { key, t: Date.now() };
+  cloudSay('This replaces the factory in your account, which cannot be undone. Press the button again to go ahead.');
+  return false;
+}
+function importFactory(d) { swap(JSON.parse(JSON.stringify(d))); achRebase(); save(); cloudPush(); }
+function importHere() { const d = guestFactory(); if (d && importOk('here')) { importFactory(d); cloudSay('Imported. Your account now has its own copy; the signed-out factory is unchanged.'); } }
+async function importCode() {
+  const code = codeFind($('importIn').value);
+  if (!code) { cloudSay('That is not a factory link or save code. A code is 20 letters and digits, like the one at the end of a factory link.'); return; }
+  if (!importOk(code)) return;
+  let r = null; try { r = await cloudCall('GET', code); } catch (e) {}
+  if (!r) { cloudSay('The server could not be reached. Try again.'); return; }
+  if (r.status === 404) { cloudSay('Nothing is saved under that code. Check it and try again.'); return; }
+  if (r.status !== 200 || !goodSave(r.body)) { cloudSay('That save could not be loaded (' + (r.body.error || r.status) + ').'); return; }
+  importFactory(r.body.data.S); $('importIn').value = '';
+  cloudSay('Imported. Your account now has its own copy; the original is unchanged under its save code.');
+}
+async function signOut() {
+  ui.paused = true; save(); await cloudPush();
+  while (cloud.busy) await new Promise(f => setTimeout(f, 100));
+  const synced = JSON.stringify(cloudDoc()) === cloud.sent || (cloud.at == null && !S.t);
+  let ok = false; try { ok = (await fetch('/api/auth/logout', { method: 'POST' })).ok; } catch (e) {}
+  if (!ok) { cloudSay('The server could not be reached, so you are still signed in. Try again.'); return; }
+  cloud.ready = false;
+  // Anything the server has not got stays in this browser until the same player signs in here again.
+  try { localStorage.removeItem(PLAYER_KEY); if (synced) localStorage.removeItem(PLAYER_SAVE); } catch (e) {}
+  location.reload();
+}
 async function cloudUse(text) {
   const code = codeFind(typeof text === 'string' ? text : $('cloudIn').value);
   if (!code) { cloudSay('That is not a factory link or save code. A code is 20 letters and digits, like the one at the end of the link above.'); return; }
@@ -2107,7 +2081,10 @@ async function cloudUse(text) {
 }
 async function cloudInit() {
   if (!ONLINE) return;
-  $('moveBtn').textContent = 'Save code'; $('moveBox').open = false;
+  $('moveBox').open = false;
+  $('importHere').addEventListener('click', importHere);
+  $('importCode').addEventListener('click', importCode);
+  $('signOut').addEventListener('click', signOut);
   $('cloudUse').addEventListener('click', () => cloudUse());
   $('cloudIn').addEventListener('keydown', e => { if (e.key === 'Enter') cloudUse(); });
   $('cloudCopy').addEventListener('click', () => {
@@ -2115,6 +2092,38 @@ async function cloudInit() {
     try { navigator.clipboard.writeText(cloudUrl()).then(() => done(true), () => done(false)); } catch (e) { done(false); }
   });
   $('cloudKeep').addEventListener('click', () => { cloud.at = cloud.stale; cloud.stale = null; cloud.sent = ''; cloudSay('Saving the factory in this browser over the other one.'); cloudPush(); });
+  let me = null; try { const r = await fetch('/api/auth/me', { cache: 'no-store' }); if (r.ok) me = await r.json(); } catch (e) {}
+  if (me) {
+    cloud.providers = me.providers;
+    for (const p of me.providers) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Sign in with ' + p.label;
+      b.addEventListener('click', async () => { ui.paused = true; save(); await cloudPush(); location.href = '/api/auth/login?provider=' + p.id; });
+      $('signins').append(b);
+    }
+    const was = player;
+    if ((me.player && me.player.id) !== (was && was.id)) {
+      swap(playerSet(me.player));
+      if (!me.player) { ui.msg = 'You have been signed out, so this is the signed-out factory. Sign in again to get back to yours.'; ui.msgT = Date.now(); }
+    }
+  }
+  if (player) await playerStart(); else await guestStart();
+  const why = new URLSearchParams(location.search).get('signin');
+  if (why) {
+    ui.msg = why === 'cancelled' ? 'Sign-in was cancelled.' : why === 'expired' ? 'That sign-in took too long. Try again.' : 'Sign-in did not work. Try again.'; ui.msgT = Date.now(); cloudSay(ui.msg);
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
+  }
+  cloud.ready = true;
+  window.addEventListener('hashchange', () => {
+    const c = codeFind(location.hash);
+    if (player) { if (c) playerLink(c); }
+    else if (c && c !== cloud.code) cloudUse(c).then(cloudLink); else cloudLink();
+  });
+  if (!$('cloud').hidden) acctShow();
+  cloudPush();
+  setInterval(cloudPush, 30000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') cloudPush(); });
+}
+async function guestStart() {
   let sync = null;
   try { cloud.code = codeClean(localStorage.getItem(CODE_KEY)); sync = JSON.parse(localStorage.getItem(SYNC_KEY)); } catch (e) {}
   if (!cloud.code) { cloud.code = codeNew(); try { localStorage.setItem(CODE_KEY, cloud.code); } catch (e) {} }
@@ -2141,39 +2150,24 @@ async function cloudInit() {
   }
   if (said) { cloudSay(said); ui.msg = said; ui.msgT = Date.now(); }
   try { localStorage.setItem(CODE_KEY, cloud.code); } catch (e) {}
-  cloud.ready = true; cloudLink();
-  window.addEventListener('hashchange', () => { const c = codeFind(location.hash); if (c && c !== cloud.code) cloudUse(c).then(cloudLink); else cloudLink(); });
-  cloudPush();
-  setInterval(cloudPush, 30000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') cloudPush(); });
+  cloudLink();
 }
 /* ---------- moving a factory between copies of the page ---------- */
-function localLog() { try { return JSON.parse(localStorage.getItem(SESS_LOG)) || {}; } catch (e) { return {}; } }
 function moveToggle(show) {
   const box = $('move'); box.hidden = show == null ? !box.hidden : !show;
   if (box.hidden) return;
-  $('ideas').hidden = true; sessSave();
-  $('moveOut').value = JSON.stringify({ treadline: 1, S, ideas: ideaDb ? [] : ideas, log: localLog() });
+  save();
+  $('moveOut').value = JSON.stringify({ treadline: 1, S });
   $('moveMsg').textContent = 'Esc closes this.';
   if (ONLINE) cloudShow(); else { $('moveOut').focus(); $('moveOut').select(); }
 }
 function moveLoad() {
   let d = null; try { d = JSON.parse($('moveIn').value); } catch (e) {}
-  if (!d || d.treadline !== 1 || !d.S || d.S.v !== 1 || !Array.isArray(d.S.slots) || !Array.isArray(d.S.belt)) {
+  if (!d || d.treadline !== 1 || !goodS(d.S)) {
     $('moveMsg').textContent = 'That is not a Treadorio factory. Copy the whole text from step 1 and paste it again.'; return;
   }
-  sessEnd(); S = d.S; powerMigrate(); ui.paused = true; ui.sub = null; ui.lastSel = -1; save();
-  const have = new Set(ideas.map(i => i.id));
-  for (const it of Array.isArray(d.ideas) ? d.ideas : []) {
-    if (!it || !it.id || have.has(it.id)) continue;
-    const row = { text: String(it.text || ''), done: !!it.done, at: +it.at || Date.now() };
-    if (ideaDb) ideaDb.doc('ideas/' + it.id).set(row).catch(ideaFail); else ideas.push({ id: it.id, ...row });
-  }
-  ideasKeep(); renderIdeas();
-  const log = Object.assign(localLog(), d.log && typeof d.log === 'object' ? d.log : {});
-  try { localStorage.setItem(SESS_LOG, JSON.stringify(log)); } catch (e) {}
-  if (ideaDb) for (const id in d.log || {}) if (/^s[a-z0-9]+$/.test(id)) ideaDb.doc('sessions/' + id).set(d.log[id]).catch(() => {});
-  sessSave(); $('moveIn').value = '';
+  if (player) importFactory(d.S); else { swap(d.S); save(); cloudPush(); }
+  $('moveIn').value = '';
   $('moveMsg').textContent = 'Loaded. This copy now has that factory. Esc closes this.';
 }
 // V swaps the overhead map and the walking view. P opens the production charts and T the tech
@@ -2195,7 +2189,7 @@ function awake() {
 // On a touchscreen the prompt names the Walk button instead of the Space key.
 const STOP_MSG = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches ? 'Stopped. Tap Walk to start.' : 'Stopped. Press Space to walk.';
 function boot(saved) {
-  S = saved && saved.v === 1 && Array.isArray(saved.slots) ? saved : load() || newGame();
+  S = saved && saved.v === 1 && Array.isArray(saved.slots) ? saved : player ? playerSet(player) : load() || newGame();
   powerMigrate();
   cv = $('cv'); ctx = cv.getContext('2d');
   const cs = getComputedStyle(document.documentElement);
@@ -2204,9 +2198,8 @@ function boot(saved) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key;
     const typing = /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
-    if (k === 'Escape' && !($('ideas').hidden && $('move').hidden)) { ideasToggle(false); moveToggle(false); e.target.blur(); e.preventDefault(); return; }
+    if (k === 'Escape' && !$('move').hidden) { moveToggle(false); e.target.blur(); e.preventDefault(); return; }
     if (!$('move').hidden && typing) return;
-    if (k === 'Tab') { moveToggle(false); ideasToggle(); e.preventDefault(); return; }
     if (typing) return;
     if (act(k)) e.preventDefault();
   });
@@ -2214,13 +2207,13 @@ function boot(saved) {
   $('touch').addEventListener('click', e => {
     const b = e.target.closest('[data-key]'); if (!b) return;
     const k = b.dataset.key;
-    if (k === 'Escape' && !($('ideas').hidden && $('move').hidden)) { ideasToggle(false); moveToggle(false); }
+    if (k === 'Escape' && !$('move').hidden) moveToggle(false);
     else act(k);
     b.blur();
   });
   // Every action a key (or a touch-bar button) can take. Returns false for a key that does nothing.
   function act(k) {
-    if (k === ' ') { ui.paused = !ui.paused; if (ui.paused) { save(); sessSave(); } else if (!sess) sessBegin(); }
+    if (k === ' ') { ui.paused = !ui.paused; if (ui.paused) { save(); cloudPush(); } }
     else if (k === 'ArrowRight' || k === 'd') S.dir = 1;
     else if (k === 'ArrowLeft' || k === 'a') S.dir = -1;
     else if (k >= '1' && k <= '4') choose(+k - 1);
@@ -2265,15 +2258,12 @@ function boot(saved) {
   $('powerBtn').addEventListener('click', () => { togglePage('power'); $('powerBtn').blur(); });
   $('goalsBtn').addEventListener('click', () => { togglePage('goals'); $('goalsBtn').blur(); });
   $('reset').addEventListener('click', () => {
-    if (Date.now() - ui.armed < 4000) { sessEnd(); S = newGame(); ui.paused = true; ui.armed = 0; save(); cloudPush(); $('reset').textContent = 'New factory'; }
+    if (Date.now() - ui.armed < 4000) { swap(newGame()); ui.armed = 0; save(); cloudPush(); $('reset').textContent = 'New factory'; }
     else { ui.armed = Date.now(); $('reset').textContent = 'Click again to wipe this factory'; setTimeout(() => { $('reset').textContent = 'New factory'; }, 4000); }
     $('reset').blur();
   });
-  ideasInit();
   if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => S);
   setInterval(() => { if (!ui.paused) save(); }, 10000);
-  setInterval(() => { if (!ui.paused) sessSave(); }, 60000);
-  sessBegin(true);
   // Frames are paced by a timer, not drawn on every screen refresh: repainting the whole canvas at
   // a 165 Hz panel's rate kept the GPU flat out and tripled a laptop's power draw, and nothing here
   // moves fast enough to need it. Each tick asks for one animation frame, so drawing still lines up
@@ -2301,15 +2291,17 @@ function boot(saved) {
 if (typeof document !== 'undefined') {
   // play/#new (the landing page's Play button, when this browser already has a factory) starts a
   // fresh factory under a fresh save code. The old one stays on the server under its own link.
-  const fresh = location.hash === '#new';
+  // Signed in, it only opens the account's factory: the New factory button is the way to replace that.
+  player = playerHint();
+  const fresh = location.hash === '#new' && !player;
   if (fresh) {
-    for (const k of [SAVE_KEY, CODE_KEY, SYNC_KEY, SESS_KEY, SESS_LOG, IDEAS_KEY]) try { localStorage.removeItem(k); } catch (e) {}
+    for (const k of [SAVE_KEY, CODE_KEY, SYNC_KEY]) try { localStorage.removeItem(k); } catch (e) {}
     try { history.replaceState(null, '', location.pathname); } catch (e) {}
   }
   const hot = window.claude && window.claude.hot;
   if (hot && hot.ready) hot.ready(d => boot(fresh ? null : d)); else boot(fresh ? null : hot && hot.data);
 } else {
-  module.exports = { runLoad, runsAt, connectLock, wireLock, statusLine, ACH, achCheck, beltUse, wireRuns, quotaNow, init() { S = newGame(); return S; }, load(d) { S = d; powerMigrate(); return S; }, get S() { return S; }, nets, gridStep, powerOpts, statusOf, todos, bldGroups, bldRow, extend, wireAhead, connectHere, inCap, wouldUse, wouldStarve, mk, price, RECIPES, ITEMS, ORDERS, orderAt, storeCap, ui, advance, choose, menu, todos, advise, sel, SPACING };
+  module.exports = { runLoad, runsAt, connectLock, wireLock, statusLine, ACH, achCheck, achRebase, get player() { return player; }, set player(p) { player = p; }, beltUse, wireRuns, quotaNow, init() { S = newGame(); return S; }, load(d) { S = d; powerMigrate(); return S; }, get S() { return S; }, nets, gridStep, powerOpts, statusOf, todos, bldGroups, bldRow, extend, wireAhead, connectHere, inCap, wouldUse, wouldStarve, mk, price, RECIPES, ITEMS, ORDERS, orderAt, storeCap, ui, advance, choose, menu, todos, advise, sel, SPACING };
 }
 </script>
 </body>

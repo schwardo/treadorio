@@ -1,18 +1,24 @@
-// Local stand-in for the hosted site: serves the pages and /api/save with saves held in memory.
+// Local stand-in for the hosted site: serves the pages and the API with saves held in memory.
+// It offers a pretend account to sign in with; /api/auth/login?provider=dev&as=NAME picks another.
 // Run with: node dev/server.js [port]
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { makeHandlers } from '../api/_lib/saves.js';
+import { makeAuth } from '../api/_lib/auth.js';
 
 const files = new Map();
-const h = makeHandlers({ read: async p => files.get(p) ?? null, write: async (p, t) => { files.set(p, t); } });
+const auth = makeAuth({ env: { AUTH_SECRET: 'local only', ...process.env }, devLogin: true });
+const h = makeHandlers({ read: async p => files.get(p) ?? null, write: async (p, t) => { files.set(p, t); } }, { player: auth.player });
+const routes = { 'GET /api/save': h.GET, 'PUT /api/save': h.PUT, 'GET /api/auth/me': auth.me, 'GET /api/auth/login': auth.login, 'POST /api/auth/logout': auth.logout };
 const port = +process.argv[2] || 4173;
 createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://localhost');
-  if (url.pathname === '/api/save' && h[req.method]) {
+  const url = new URL(req.url, 'http://localhost:' + port);
+  const route = routes[req.method + ' ' + url.pathname] || (url.pathname.startsWith('/api/auth/callback/') && auth.callback);
+  if (route) {
     const chunks = []; for await (const c of req) chunks.push(c);
-    const r = await h[req.method](new Request(url, { method: req.method, headers: req.headers, body: chunks.length ? Buffer.concat(chunks) : undefined }));
-    res.writeHead(r.status, Object.fromEntries(r.headers)); res.end(await r.text()); return;
+    const r = await route(new Request(url, { method: req.method, headers: req.headers, body: chunks.length ? Buffer.concat(chunks) : undefined }));
+    const head = Object.fromEntries(r.headers), set = r.headers.getSetCookie(); if (set.length) head['set-cookie'] = set;
+    res.writeHead(r.status, head); res.end(await r.text()); return;
   }
   // The site's own files: index.html for a folder, else the file itself.
   const rel = url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname;

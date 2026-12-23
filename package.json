@@ -3,10 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/saves.test.js",
+    "test": "node --test test/*.test.js",
     "dev": "node dev/server.js"
   },
   "dependencies": {
-    "@vercel/blob": "^2.9.0"
+    "@vercel/blob": "^2.9.0",
+    "jose": "^6.3.1",
+    "oauth4webapi": "^3.8.9"
   }
 }

@@ -1,0 +1,126 @@
+// Sign-in with an outside provider, with no user database. A player is a provider plus that
+// provider's id for them ("google:1234"), kept in an encrypted cookie. Signing in with two
+// providers makes two separate players. A provider is offered once its two keys are set.
+import { createHash } from 'node:crypto';
+import { EncryptJWT, jwtDecrypt } from 'jose';
+import * as oauth from 'oauth4webapi';
+
+const DAY = 86400, SESSION_DAYS = 90, SESSION = 'treadorio_session', FLOW = 'treadorio_signin';
+
+const PROVIDERS = {
+  google: {
+    label: 'Google', scope: 'openid profile', oidc: true,
+    as: { issuer: 'https://accounts.google.com', authorization_endpoint: 'https://accounts.google.com/o/oauth2/v2/auth', token_endpoint: 'https://oauth2.googleapis.com/token' },
+    who: c => ({ id: c.sub, name: c.name }),
+  },
+  discord: {
+    label: 'Discord', scope: 'identify', profile: 'https://discord.com/api/users/@me',
+    as: { issuer: 'https://discord.com', authorization_endpoint: 'https://discord.com/oauth2/authorize', token_endpoint: 'https://discord.com/api/oauth2/token' },
+    who: u => ({ id: u.id, name: u.global_name || u.username }),
+  },
+  github: {
+    label: 'GitHub', scope: '', profile: 'https://api.github.com/user',
+    as: { issuer: 'https://github.com/login/oauth', authorization_endpoint: 'https://github.com/login/oauth/authorize', token_endpoint: 'https://github.com/login/oauth/access_token' },
+    who: u => ({ id: u.id, name: u.name || u.login }),
+  },
+};
+
+export const playerId = key => createHash('sha256').update(key).digest('hex');
+
+// devLogin adds a pretend provider for the local server. Nothing under api/ turns it on.
+export function makeAuth({ env = process.env, fetch = globalThis.fetch, devLogin = false } = {}) {
+  const keysOf = name => {
+    const id = env[name.toUpperCase() + '_CLIENT_ID'], secret = env[name.toUpperCase() + '_CLIENT_SECRET'];
+    return Object.hasOwn(PROVIDERS, name) && id && secret && env.AUTH_SECRET ? { id, secret } : null;
+  };
+  const key = () => {
+    if (!env.AUTH_SECRET) throw new Error('AUTH_SECRET is not set');
+    return createHash('sha256').update(env.AUTH_SECRET).digest();
+  };
+  const seal = (kind, data, seconds) => new EncryptJWT(data).setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
+    .setAudience(kind).setIssuedAt().setExpirationTime(Math.floor(Date.now() / 1000) + seconds).encrypt(key());
+  async function open(kind, request) {
+    const name = kind === 'session' ? SESSION : FLOW;
+    const m = (request.headers.get('cookie') || '').split(/;\s*/).find(c => c.startsWith(name + '='));
+    if (!m || !env.AUTH_SECRET) return null;
+    try { return (await jwtDecrypt(m.slice(name.length + 1), key(), { audience: kind })).payload; } catch (e) { return null; }
+  }
+  const originOf = request => env.AUTH_ORIGIN || new URL(request.url).origin;
+  const cookie = (request, name, value, seconds) =>
+    `${name}=${value}; Path=/; Max-Age=${seconds}; HttpOnly; SameSite=Lax${originOf(request).startsWith('https:') ? '; Secure' : ''}`;
+  const sessionCookie = async (request, s) => cookie(request, SESSION, await seal('session', { key: s.key, name: s.name, provider: s.provider }, SESSION_DAYS * DAY), SESSION_DAYS * DAY);
+  const go = (to, cookies = []) => {
+    const h = new Headers({ location: to, 'cache-control': 'no-store' });
+    for (const c of cookies) h.append('set-cookie', c);
+    return new Response(null, { status: 302, headers: h });
+  };
+  const json = (status, body, cookies = []) => {
+    const h = new Headers({ 'content-type': 'application/json', 'cache-control': 'no-store' });
+    for (const c of cookies) h.append('set-cookie', c);
+    return new Response(JSON.stringify(body), { status, headers: h });
+  };
+
+  async function player(request) {
+    const s = await open('session', request);
+    return s && typeof s.key === 'string' ? { id: playerId(s.key), key: s.key, name: s.name, provider: s.provider, iat: s.iat } : null;
+  }
+
+  return {
+    player,
+    // Who is signed in, and which providers can be used. Renews a cookie more than a day old.
+    async me(request) {
+      const p = await player(request);
+      const providers = Object.keys(PROVIDERS).filter(keysOf).map(id => ({ id, label: PROVIDERS[id].label }));
+      if (devLogin) providers.push({ id: 'dev', label: 'a pretend account' });
+      const renew = p && Date.now() / 1000 - p.iat > DAY ? [await sessionCookie(request, p)] : [];
+      return json(200, { player: p && { id: p.id, name: p.name, provider: PROVIDERS[p.provider]?.label || p.provider }, providers }, renew);
+    },
+    async login(request) {
+      const url = new URL(request.url), name = url.searchParams.get('provider') || '', origin = originOf(request);
+      // The sign-in cookie must be set on the same site the provider sends the player back to.
+      if (url.origin !== origin && env.AUTH_ORIGIN) return go(`${origin}/api/auth/login?provider=${encodeURIComponent(name)}`);
+      if (devLogin && name === 'dev') {
+        const who = url.searchParams.get('as') || 'tester';
+        return go(origin + '/play/', [await sessionCookie(request, { key: 'dev:' + who, name: who, provider: 'dev' })]);
+      }
+      const keys = keysOf(name);
+      if (!keys) return json(404, { error: 'That sign-in is not available.' });
+      const p = PROVIDERS[name], state = oauth.generateRandomState(), verifier = oauth.generateRandomCodeVerifier(), nonce = p.oidc ? oauth.generateRandomNonce() : undefined;
+      const to = new URL(p.as.authorization_endpoint);
+      const q = { client_id: keys.id, redirect_uri: `${origin}/api/auth/callback/${name}`, response_type: 'code', state,
+        code_challenge: await oauth.calculatePKCECodeChallenge(verifier), code_challenge_method: 'S256' };
+      if (p.scope) q.scope = p.scope;
+      if (nonce) q.nonce = nonce;
+      for (const k in q) to.searchParams.set(k, q[k]);
+      return go(to.href, [cookie(request, FLOW, await seal('signin', { name, state, verifier, nonce }, 600), 600)]);
+    },
+    async callback(request) {
+      const url = new URL(request.url), name = url.pathname.split('/').filter(Boolean).pop(), origin = originOf(request);
+      const done = cookie(request, FLOW, '', 0), fail = why => go(`${origin}/play/?signin=${why}`, [done]);
+      const keys = keysOf(name), flow = await open('signin', request);
+      if (!keys || !flow || flow.name !== name) return fail('expired');
+      const p = PROVIDERS[name], client = { client_id: keys.id }, opts = { [oauth.customFetch]: fetch };
+      try {
+        const query = new URLSearchParams(url.searchParams); query.delete('provider');
+        const params = oauth.validateAuthResponse(p.as, client, query, flow.state);
+        const res = await oauth.authorizationCodeGrantRequest(p.as, client, oauth.ClientSecretPost(keys.secret), params, `${origin}/api/auth/callback/${name}`, flow.verifier, opts);
+        const tokens = await oauth.processAuthorizationCodeResponse(p.as, client, res, p.oidc ? { expectedNonce: flow.nonce, requireIdToken: true } : {});
+        let about;
+        if (p.oidc) about = oauth.getValidatedIdTokenClaims(tokens);
+        else {
+          const r = await fetch(p.profile, { headers: { authorization: 'Bearer ' + tokens.access_token, accept: 'application/json', 'user-agent': 'treadorio' } });
+          if (!r.ok) throw new Error(`${name} profile answered ${r.status}`);
+          about = await r.json();
+        }
+        const who = p.who(about);
+        if (who.id == null || who.id === '') throw new Error(`${name} gave no player id`);
+        return go(origin + '/play/', [done, await sessionCookie(request, { key: `${name}:${who.id}`, name: String(who.name || 'Player').slice(0, 80), provider: name })]);
+      } catch (e) {
+        if (e instanceof oauth.AuthorizationResponseError && e.error === 'access_denied') return fail('cancelled');
+        console.error('sign-in failed:', name, e.code || '', e.message);
+        return fail('failed');
+      }
+    },
+    async logout(request) { return json(200, { ok: true }, [cookie(request, SESSION, '', 0)]); },
+  };
+}

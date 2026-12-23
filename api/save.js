@@ -1,5 +1,6 @@
 import { get, put } from '@vercel/blob';
 import { makeHandlers } from './_lib/saves.js';
+import { auth, guard } from './_lib/live.js';
 
 const handlers = makeHandlers({
   async read(path) {
@@ -9,13 +10,6 @@ const handlers = makeHandlers({
   async write(path, text) {
     await put(path, text, { access: 'private', allowOverwrite: true, contentType: 'application/json' });
   },
-});
-const guard = fn => async request => {
-  try { return await fn(request); }
-  catch (e) {
-    console.error(e);
-    return new Response(JSON.stringify({ error: 'The save service failed.' }), { status: 500, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
-  }
-};
+}, { player: auth.player });
 export const GET = guard(handlers.GET);
 export const PUT = guard(handlers.PUT);

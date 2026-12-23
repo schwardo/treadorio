@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { makeAuth } from '../api/_lib/auth.js';
+
+const env = { AUTH_SECRET: 's', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gs', DISCORD_CLIENT_ID: 'did', DISCORD_CLIENT_SECRET: 'ds', GITHUB_CLIENT_ID: 'hid', GITHUB_CLIENT_SECRET: 'hs' };
+const site = 'https://site.test', b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+const ask = (path, cookie, base = site) => new Request(base + path, { headers: cookie ? { cookie } : {} });
+const jar = r => r.headers.getSetCookie().map(c => c.split(';')[0]).filter(c => !c.endsWith('=')).join('; ');
+const reply = o => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
+
+// Walks one provider's whole sign-in against a pretend provider.
+async function signIn(name, { nonce, state, claims } = {}) {
+  let sent;
+  const auth = makeAuth({ env, fetch: async (url, init) => {
+    url = String(url);
+    if (url.includes('users/@me')) return reply({ id: '77', username: 'dee', global_name: 'Dee' });
+    if (url === 'https://api.github.com/user') return reply({ id: 88, login: 'gee', name: null });
+    sent = new URLSearchParams(init.body);
+    const t = Math.floor(Date.now() / 1000);
+    return reply(name === 'google'
+      ? { access_token: 'a', token_type: 'Bearer', id_token: `${b64({ alg: 'RS256' })}.${b64({ iss: 'https://accounts.google.com', aud: 'gid', sub: '66', name: 'Goo', iat: t, exp: t + 60, nonce: nonce || to.searchParams.get('nonce'), ...claims })}.${b64({})}` }
+      : { access_token: 'a', token_type: 'bearer', scope: '' });
+  } });
+  const start = await auth.login(ask('/api/auth/login?provider=' + name)), to = new URL(start.headers.get('location'));
+  const back = await auth.callback(ask(`/api/auth/callback/${name}?code=c&state=${state || to.searchParams.get('state')}`, jar(start)));
+  return { auth, to, back, sent, start, me: await (await auth.me(ask('/api/auth/me', jar(back)))).json() };
+}
+
+for (const [name, player] of [['google', 'Goo'], ['discord', 'Dee'], ['github', 'gee']]) test(`${name} sign-in`, async () => {
+  const r = await signIn(name);
+  assert.equal(r.to.searchParams.get('redirect_uri'), `${site}/api/auth/callback/${name}`);
+  assert.equal(r.to.searchParams.get('code_challenge_method'), 'S256');
+  assert.ok(r.sent.get('code_verifier'));
+  assert.equal(r.back.headers.get('location'), site + '/play/');
+  assert.equal(r.me.player.name, player);
+  const c = r.back.headers.getSetCookie().find(x => x.startsWith('treadorio_session='));
+  assert.match(c, /HttpOnly/); assert.match(c, /Secure/); assert.match(c, /SameSite=Lax/);
+  assert.equal((await signIn(name)).me.player.id, r.me.player.id, 'the same player every time');
+});
+
+test('a wrong state, nonce or audience signs nobody in', async t => {
+  t.mock.method(console, 'error', () => {});
+  for (const bad of [{ state: 'x' }, { nonce: 'x' }, { claims: { aud: 'other' } }]) {
+    const r = await signIn('google', bad);
+    assert.equal(r.back.headers.get('location'), site + '/play/?signin=failed');
+    assert.equal(r.me.player, null);
+  }
+});
+
+test('a callback without the sign-in cookie, or for another provider, is refused', async () => {
+  const { auth, start, to } = await signIn('google');
+  const q = '?code=c&state=' + to.searchParams.get('state');
+  assert.match((await auth.callback(ask('/api/auth/callback/google' + q))).headers.get('location'), /signin=expired/);
+  assert.match((await auth.callback(ask('/api/auth/callback/github' + q, jar(start)))).headers.get('location'), /signin=expired/);
+});
+
+test('cookies that were tampered with, made with another secret, or of the other kind do not count', async () => {
+  const { back, start } = await signIn('google');
+  const who = async (cookie, e = env) => (await (await makeAuth({ env: e }).me(ask('/x', cookie))).json()).player;
+  assert.ok(await who(jar(back)));
+  assert.equal(await who(jar(back).slice(0, -3) + 'abc'), null);
+  assert.equal(await who(jar(back), { ...env, AUTH_SECRET: 'other' }), null);
+  assert.equal(await who(jar(start).replace('treadorio_signin', 'treadorio_session')), null);
+});
+
+test('only providers with keys are offered, and the pretend one never by default', async () => {
+  const auth = makeAuth({ env: { AUTH_SECRET: 's', GOOGLE_CLIENT_ID: 'a', GOOGLE_CLIENT_SECRET: 'b' } });
+  assert.deepEqual((await (await auth.me(ask('/x'))).json()).providers, [{ id: 'google', label: 'Google' }]);
+  for (const p of ['dev', 'discord', 'constructor', '']) assert.equal((await auth.login(ask('/api/auth/login?provider=' + p))).status, 404);
+  assert.deepEqual((await (await makeAuth({ env: {} }).me(ask('/x'))).json()), { player: null, providers: [] });
+});
+
+test('sign-in moves to the main address first', async () => {
+  const auth = makeAuth({ env: { ...env, AUTH_ORIGIN: site } });
+  assert.equal((await auth.login(ask('/api/auth/login?provider=google', '', 'https://other.test'))).headers.get('location'), site + '/api/auth/login?provider=google');
+});

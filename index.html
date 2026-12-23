@@ -23,13 +23,15 @@
     <a class="btn go" id="play" href="play/">Play</a>
     <a class="btn" href="rules/">Rules</a>
   </div>
-  <p class="note" id="note" hidden>Play starts a new factory. The one in this browser stays saved under its own link, which you can find in the game under Save code.</p>
+  <p class="note" id="note" hidden>Play starts a new factory. The one in this browser stays saved under its own link, which you can find in the game under Sign in or save code.</p>
 </main>
 <script>
 // Play always starts a new factory. When this browser already has one, it goes to play/#new (the
 // game then starts fresh under a new save code) and Continue goes back to the existing one.
 try {
-  if (localStorage.getItem('treadline-v1')) {
+  if (localStorage.getItem('treadorio-player')) {   // signed in: the account has one factory, so there is only one way in
+    document.getElementById('play').textContent = 'Continue';
+  } else if (localStorage.getItem('treadline-v1')) {
     document.getElementById('play').href = 'play/#new';
     document.getElementById('cont').hidden = false;
     document.getElementById('note').hidden = false;
