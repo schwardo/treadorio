@@ -10,7 +10,7 @@
   const MINED = ['ore', 'coal', 'cuore', 'stone'], MADE = ITEMS.filter(i => !MINED.includes(i));
   const TYPES = ['mine', 'smelter', 'assembler', 'mill', 'store', 'market', 'hq', 'plant', 'solar', 'wind', 'battery'];
   const STATES = ['idle', 'working', 'starved', 'full', 'depleted', 'nopower', 'charging', 'off'];
-  const ACH = ['order1', 'catalog', 'cycle1', 'cycle3', 'sell1', 'sell2', 'sell3', 'power10', 'export1', 'export2', 'ring', 'loop', 'lane3', 'walk5', 'walk26'];
+  const ACH = ['order1', 'catalog', 'cycle1', 'cycle3', 'sell1', 'sell2', 'sell3', 'power10', 'export1', 'export2', 'ring', 'loop', 'lane3', 'walk5', 'walk26', 'space'];
 
   // The game writes parts of a save out as HTML. Every text it keeps in one is a plain name, so text
   // that could be markup means it is not a factory.
@@ -53,6 +53,7 @@
       && nums(S, ['scrapped', 'soldFor', 'exported', 'scrapT', 'scrapRun'])
       && maybe(S.view, text) && maybe(S.back, text) && maybe(S.unl, obj) && maybe(S.scrapBy, counts)
       && maybe(S.base, b => obj(b) && nums(b, ['orders', 'soldFor', 'exported', 'walked'])) && maybe(S.had, h => Array.isArray(h) && h.every(text))
+      && maybe(S.proj, p => obj(p) && whole(p.stage, 0, 3) && counts(p.got) && num(p.sent, 0) && maybe(p.hold, v => typeof v === 'boolean'))
       && maybe(S.stats, s => obj(s) && num(s.acc) && counts(s.made) && counts(s.used) && history(s.hist, b => obj(b) && counts(b.made) && counts(b.used)))
       && maybe(S.pst, s => obj(s) && num(s.acc) && tallies(s.cur) && history(s.hist, tallies));
   }

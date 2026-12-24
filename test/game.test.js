@@ -99,3 +99,54 @@ test('no page has a script or a handler written into it, which the headers forbi
   const { value } = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8')).headers[0].headers.find(h => h.key === 'Content-Security-Policy');
   assert.match(value, /script-src 'self';/);
 });
+
+test('the card shows what a machine on the wire or a battery takes, and the most its circuit can make', () => {
+  const { init, mk, beltUse } = loadGame(), S = init(), put = (i, type, recipe, level = 1) => { S.slots[i].m = mk(type, recipe); S.slots[i].m.level = level; };
+  put(3, 'smelter', 'plate'); put(4, 'plant', null, 2); put(5, 'solar'); put(6, 'wind'); put(7, 'battery', null, 3); put(9, 'plant');
+  for (const i of [3, 4, 5, 6]) S.slots[i].w = true;           // plot 9 is on no wire
+  const power = i => beltUse(i).find(r => r.item === 'power');
+  assert.equal(power(3), undefined);                           // burning coal
+  S.slots[3].m.on = true;
+  assert.deepEqual(power(3), { dir: 'in', item: 'power', kw: 90, coal: 480, free: 160, level: 'ink' });
+  assert.deepEqual(beltUse(3).map(r => r.item), ['ore', 'power', 'plate']);
+  assert.deepEqual(power(7), { dir: 'in', item: 'power', kw: 375, coal: 480, free: 160, level: 'ink' });
+  for (const i of [4, 5, 6, 0]) assert.equal(power(i), undefined);
+  S.slots[3].w = false;
+  assert.equal(power(3).level, 'bad'); assert.equal(power(3).coal + power(3).free, 0);
+});
+
+test('the loop extends to 52 plots and no further, and that is a good save', () => {
+  const game = loadGame(), S = game.init(); S.credits = 1e6;
+  for (let i = 0; i < 20; i++) { S.pos = S.slots.findIndex(sl => sl.m && sl.m.type === 'hq') * game.SPACING; game.ui.sub = null; game.choose(0); }
+  assert.equal(S.slots.length, 52); assert.equal(good(copy(S)), true);
+  assert.equal(game.ACH.find(a => a.id === 'loop').need, 52);
+});
+
+test('the space project goes through its stages at the depot, and then beams spare power for ever', () => {
+  const game = loadGame(), { init, orderAt, mk, menu, choose, advance, ui, STAGES } = game, S = init();
+  S.credits = 1e5; S.pos = 0; ui.sub = null;
+  assert.ok(!menu().opts.some(o => /space project/.test(o.label)));       // not open yet
+  S.order = orderAt(game.PROJ_UNLOCK); S.order.item = 'gear'; S.order.need = 1e6;
+  const i = menu().opts.findIndex(o => /space project/.test(o.label)), was = S.credits;
+  choose(i); assert.equal(was - S.credits, 5000);
+  const feed = X => { S.belt[0] = X; S.belt[S.belt.length - 1] = X; for (let k = 0; k < 6; k++) advance(0.1); };
+  S.belt.fill('drill'); for (let k = 0; k < 30; k++) advance(0.1);
+  assert.ok(S.proj.got.drill > 0); choose(i); assert.equal(S.proj.hold, true);          // paused, it takes nothing
+  const got = S.proj.got.drill; for (let k = 0; k < 30; k++) advance(0.1); assert.equal(S.proj.got.drill, got); choose(i);
+  STAGES.slice(0, 3).forEach((st, n) => {
+    assert.equal(S.proj.stage, n);
+    for (const X of Object.keys(st.need)) for (let k = 0; k < 400 && S.proj.stage === n && (S.proj.got[X] || 0) < st.need[X]; k++) { S.belt.fill(null); feed(X); }
+    assert.equal(good(copy(S)), true);
+  });
+  assert.equal(S.proj.stage, 3); S.belt.fill(null);
+  for (let k = 0; k < 50; k++) advance(0.1); assert.equal(S.proj.sent, 0);              // no wire yet
+  S.slots[11].m = mk('plant'); S.slots[11].m.energy = 1000; S.slots[11].w = true; S.slots[0].m.on = true;
+  advance(1); assert.equal(S.proj.sent, 0); assert.equal(S.slots[11].m.energy, 1000);   // coal is not burned for it
+  S.slots[11].m = mk('wind');
+  for (let k = 0; k < 600; k++) advance(1);
+  assert.ok(S.proj.sent > 10000); assert.ok(Math.abs(S.proj.sent - S.exported) < 1e-6); assert.equal(good(copy(S)), true);
+  assert.ok(game.ACH.find(a => a.id === 'space').have() > 1);
+  const sent = S.proj.sent; for (let k = 0; k < 600; k++) advance(1);
+  assert.ok(S.proj.sent > sent + 10000); assert.equal(S.proj.stage, 3);                   // it goes on for ever
+  for (const spoil of [q => { q.proj.stage = 9; }, q => { q.proj.got = null; }, q => { q.proj.sent = 'x'; }]) { const q = copy(S); spoil(q); assert.equal(good(q), false); }
+});

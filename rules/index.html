@@ -46,6 +46,7 @@
   <ul>
     <li>The belt carries only so many of each item. A machine waits while the belt already holds its limit of what it makes.</li>
     <li>A small card beside the building you are passing (or the one picked in the buildings list) shows each item it takes and makes, with how many the belt carries now out of the limit. An input the belt has none of is red; an output at the limit is amber.</li>
+    <li>For a machine on a wire, and for a battery, the card also has a power line such as <b>90 / 300+160 kW</b>: what it takes at full speed, then the most the coal plants on its circuit can make, plus the most the sun and wind there can. It is red when there is no power to be had, and amber while a shortage is slowing the machine.</li>
     <li>If the belt fills up completely, the depot scraps items to keep it moving.</li>
     <li><b>Warehouses</b> unlock the first time the belt limit holds a machine up. Each one stores a surplus of one item and lets it back out when it is needed.</li>
     <li><b>Markets</b> unlock after warehouses, once the depot has scrapped 30 items. Each one sells a surplus of one item at half its value.</li>
@@ -56,9 +57,18 @@
   <ul>
     <li>Smelters, steel mills and assemblers burn coal from the belt. Connect one to a wire with <kbd>C</kbd> and it runs on power instead.</li>
     <li>Power comes from coal power plants, solar panels (in daylight), windmills (when the wind blows) and batteries, which store what is spare. Press <kbd>E</kbd> for the power page.</li>
+    <li>Once you have a solar panel or a windmill, the top right corner shows the sun or the wind: the sun over its whole 8-minute day, with a dot for now and the time to sunset or sunrise, and the wind over the last 2 minutes.</li>
     <li>Wires join neighbouring plots. Press <kbd>L</kbd> to lay one ahead of you. Everything joined by wires shares its power. If there is not enough, every machine on it slows down.</li>
     <li>A stretch of wire can carry at most 3 machines. Only smelters, steel mills and assemblers connected to it count, so it can cross any number of empty plots, mines, warehouses and markets, and extending the loop never breaks it. A power plant, solar panel, windmill or battery ends one stretch and starts the next, so it can serve 3 machines on either side. The map shows the count on each stretch, such as 2/3, and a power building's status line says how much room is left each way.</li>
     <li>The depot can go on a wire too. Connected, it takes the sun and wind power left over once the machines are running and the batteries are charging. It pays nothing, but it counts toward two achievements. Coal is never burned for it.</li>
+  </ul>
+
+  <h2>The space project</h2>
+  <ul>
+    <li>Filling the first mining drill order opens the last big job: a radar dish in the middle of the loop. Start it at the depot for $5,000. The depot then takes what each stage needs off the belt, after the order has had its pick, and pays nothing for it.</li>
+    <li><b>1. Excavation</b> takes 10 mining drills. <b>2. Construction</b> takes 40 steel bars and 80 bricks. <b>3. Assembly</b> takes 80 circuits.</li>
+    <li><b>4. Microwave energy</b> takes power and never ends. Connect the depot to a wire, and the dish beams into space all the sun and wind power left once the machines are running and the batteries are charging. Each MJ sends a petabyte, and the count goes up for as long as you keep walking.</li>
+    <li>You can pause and resume the project at the depot, if it is taking items or power you need elsewhere.</li>
   </ul>
 
   <h2>Achievements</h2>
