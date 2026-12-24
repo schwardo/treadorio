@@ -14,12 +14,16 @@
     try { if (p) localStorage.setItem(HINT, JSON.stringify(p)); else localStorage.removeItem(HINT); } catch (e) {}
     $('who').textContent = p ? p.name : ''; $('who').title = p ? 'Signed in with ' + p.provider : '';
     $('who').hidden = $('signOut').hidden = !p; $('signIn').hidden = !!p || !me.providers.length;
-    document.dispatchEvent(new Event('account'));
+    document.dispatchEvent(new CustomEvent('account', { detail: p }));
   }).catch(() => {});
   $('signOut').addEventListener('click', async () => {
     let ok = false; try { ok = (await fetch('/api/auth/logout', { method: 'POST' })).ok; } catch (e) {}
     if (!ok) { say('Could not reach the server. Try again.'); return; }
-    try { localStorage.removeItem(HINT); } catch (e) {}
+    try {
+      localStorage.removeItem(HINT); localStorage.removeItem('treadorio-player-save');
+      // This browser's copies of the account's games, but for any the server has not got yet.
+      for (const k of Object.keys(localStorage)) if (k.startsWith('treadorio-game-') && JSON.parse(localStorage.getItem(k)).synced) localStorage.removeItem(k);
+    } catch (e) {}
     location.reload();
   });
   const why = new URLSearchParams(location.search).get('signin');

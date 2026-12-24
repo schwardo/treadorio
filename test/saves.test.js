@@ -1,21 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeHandlers } from '../api/_lib/saves.js';
+import { makeHandlers, firstGame, MAX_GAMES } from '../api/_lib/saves.js';
 
 const A = 'ABCDE-FGHJK-LMNPQ-RSTUV', B = '23456-789AB-CDEFG-HJKLM';
 const factory = n => ({ S: { v: 1, slots: [], belt: [], credits: n }, ideas: [], log: {} });
+const G = 'aaaaaaaaaa', H = 'bbbbbbbbbb';
 function setup() {
   const files = new Map(); let clock = 1000;
-  const h = makeHandlers({ read: async p => files.get(p) ?? null, write: async (p, t) => { files.set(p, t); } }, { now: () => clock++, player: async r => { const id = r.headers.get('x-player'); return id ? { id } : null; } });
-  const call = async (method, code, body) => {
-    const r = await h[method](new Request('https://x/api/save', { method, headers: code ? { authorization: 'Bearer ' + code } : {}, body: body && JSON.stringify(body) }));
+  const { save, games } = makeHandlers({
+    read: async p => files.get(p) ?? null, write: async (p, t) => { files.set(p, t); },
+    list: async x => [...files.keys()].filter(k => k.startsWith(x)), remove: async p => { files.delete(p); },
+  }, { now: () => clock++, player: async r => { const id = r.headers.get('x-player'); return id ? { id } : null; } });
+  const run = async (h, path, method, headers, body) => {
+    const r = await h[method](new Request('https://x' + path, { method, headers, body: body && JSON.stringify(body) }));
     return { status: r.status, body: await r.json() };
   };
-  const as = async (id, method, body) => {
-    const r = await h[method](new Request('https://x/api/save', { method, headers: { 'x-player': id }, body: body && JSON.stringify({ player: id, ...body }) }));
-    return { status: r.status, body: await r.json() };
-  };
-  return { files, call, as };
+  const call = (method, code, body) => run(save, '/api/save', method, code ? { authorization: 'Bearer ' + code } : {}, body);
+  const old = (id, method, body) => run(save, '/api/save', method, { 'x-player': id }, body && { player: id, ...body });
+  const as = (id, method, game, body) => run(games, '/api/games' + (game ? `?id=${game}&player=${id}` : ''), method, id ? { 'x-player': id } : {}, body && { player: id, ...body });
+  return { files, call, old, as };
 }
 
 test('a new code has nothing, then round-trips a save', async () => {
@@ -58,27 +61,73 @@ test('bad requests are turned away', async () => {
   assert.equal((await call('PUT', A, { prev: null, data: { ...factory(1), pad: 'x'.repeat(1_000_001) } })).status, 413);
 });
 
-test('each player has their own save, apart from every code', async () => {
+test('games are separate from each other, from other players and from codes', async () => {
   const { call, as } = setup();
   await call('PUT', A, { prev: null, data: factory(1) });
-  assert.equal((await as('ann', 'GET')).status, 404);
-  assert.equal((await as('ann', 'PUT', { prev: null, data: factory(2) })).status, 200);
-  assert.equal((await as('bob', 'GET')).status, 404);
-  assert.equal((await as('ann', 'GET')).body.data.S.credits, 2);
+  assert.deepEqual((await as('ann', 'GET')).body.games, []);
+  await as('ann', 'PUT', G, { prev: null, data: factory(2) });
+  await as('ann', 'PUT', H, { prev: null, data: factory(3) });
+  assert.deepEqual((await as('ann', 'GET')).body.games.map(g => [g.id, g.credits, g.order]), [[H, 3, 1], [G, 2, 1]]);
+  assert.equal((await as('ann', 'GET', G)).body.data.S.credits, 2);
+  assert.equal((await as('bob', 'GET', G)).status, 404);
+  assert.deepEqual((await as('bob', 'GET')).body.games, []);
   assert.equal((await call('GET', A)).body.data.S.credits, 1);
+  assert.equal((await as(null, 'GET')).status, 401);
+  for (const bad of ['../x', 'AAAAAAAAAA', 'short']) assert.equal((await as('ann', 'GET', encodeURIComponent(bad))).status, 404);
 });
 
-test('a page open for one player cannot save over another', async () => {
+test('a clash in a game is refused', async () => {
   const { as } = setup();
-  assert.equal((await as('bob', 'PUT', { player: 'ann', prev: null, data: factory(1) })).status, 401);
-  assert.equal((await as('bob', 'GET')).status, 404);
+  const one = await as('ann', 'PUT', G, { prev: null, data: factory(1) });
+  assert.equal((await as('ann', 'PUT', G, { prev: null, data: factory(9) })).status, 409);
+  assert.equal((await as('ann', 'PUT', G, { prev: one.body.at, data: factory(2) })).status, 200);
 });
 
-test('achievements stay with the player when the factory is replaced', async () => {
+test('a page open for one player cannot save or delete as another', async () => {
   const { as } = setup();
-  const one = await as('ann', 'PUT', { prev: null, data: { ...factory(1), ach: { order1: 50, 'bad id': 1, ring: 'x' } } });
-  await as('ann', 'PUT', { prev: one.body.at, data: { ...factory(2), ach: { order1: 90, loop: 95 } } });
-  assert.deepEqual((await as('ann', 'GET')).body.data.ach, { order1: 50, loop: 95 });
+  assert.equal((await as('bob', 'PUT', G, { player: 'ann', prev: null, data: factory(1) })).status, 401);
+  await as('bob', 'PUT', G, { prev: null, data: factory(1) });
+  assert.equal((await as('bob', 'DELETE', G + '&player=ann')).status, 401);
+  assert.equal((await as('ann', 'DELETE', G)).status, 200);
+  assert.equal((await as('bob', 'GET', G)).status, 200, "ann's delete does not reach bob's game");
+});
+
+test('a deleted game is gone, others stay, and an open page does not bring it back', async () => {
+  const { as } = setup();
+  const g = await as('ann', 'PUT', G, { prev: null, data: factory(1) });
+  await as('ann', 'PUT', H, { prev: null, data: factory(2) });
+  await as('ann', 'DELETE', G);
+  assert.deepEqual((await as('ann', 'GET')).body.games.map(x => x.id), [H]);
+  assert.equal((await as('ann', 'PUT', G, { prev: g.body.at, data: factory(1) })).status, 410);
+  assert.equal((await as('ann', 'GET', G)).status, 404);
+});
+
+test('achievements belong to the player across games, and outlast them', async () => {
+  const { as } = setup();
+  await as('ann', 'PUT', G, { prev: null, data: { ...factory(1), ach: { order1: 50, 'bad id': 1, ring: 'x' } } });
+  await as('ann', 'PUT', H, { prev: null, data: { ...factory(2), ach: { order1: 90, loop: 95 } } });
+  await as('ann', 'DELETE', G);
+  assert.deepEqual((await as('ann', 'GET', H)).body.data.ach, { order1: 50, loop: 95 });
+});
+
+test('an account from before games: its factory becomes the first game, once', async () => {
+  const { files, as, old } = setup(), was = JSON.stringify({ at: 5, data: { S: factory(7).S, ach: { loop: 3 } } });
+  files.set('players/ann.json', was);
+  const id = firstGame('ann');
+  assert.deepEqual((await as('ann', 'GET')).body.games.map(g => [g.id, g.credits, g.at]), [[id, 7, 5]]);
+  assert.deepEqual((await as('ann', 'GET', id)).body.data.ach, { loop: 3 });
+  assert.equal(files.get('players/ann/before-games.json'), was);
+  // A page still open from before goes on saving to that same game.
+  assert.equal((await old('ann', 'PUT', { prev: 5, data: factory(8) })).status, 200);
+  assert.equal((await old('ann', 'GET')).body.data.S.credits, 8);
+  await as('ann', 'DELETE', id);
+  assert.deepEqual((await as('ann', 'GET')).body.games, [], 'deleting it does not bring the old save back');
+});
+
+test('an account holds a limited number of games', async () => {
+  const { as } = setup();
+  for (let i = 0; i < MAX_GAMES; i++) await as('ann', 'PUT', String(i).padStart(10, 'a'), { prev: null, data: factory(i) });
+  assert.equal((await as('ann', 'PUT', H, { prev: null, data: factory(1) })).status, 403);
 });
 
 test('an old to-do list and walking log are kept when the new game saves over them', async () => {

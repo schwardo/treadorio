@@ -8,8 +8,11 @@ import { makeAuth } from '../api/_lib/auth.js';
 
 const files = new Map();
 const auth = makeAuth({ env: { AUTH_SECRET: 'local only', ...process.env }, devLogin: true });
-const h = makeHandlers({ read: async p => files.get(p) ?? null, write: async (p, t) => { files.set(p, t); } }, { player: auth.player });
-const routes = { 'GET /api/save': h.GET, 'PUT /api/save': h.PUT, 'GET /api/auth/me': auth.me, 'GET /api/auth/login': auth.login, 'POST /api/auth/logout': auth.logout };
+const { save, games } = makeHandlers({
+  read: async p => files.get(p) ?? null, write: async (p, t) => { files.set(p, t); },
+  list: async prefix => [...files.keys()].filter(k => k.startsWith(prefix)), remove: async p => { files.delete(p); },
+}, { player: auth.player });
+const routes = { 'GET /api/save': save.GET, 'PUT /api/save': save.PUT, 'GET /api/games': games.GET, 'PUT /api/games': games.PUT, 'DELETE /api/games': games.DELETE, 'GET /api/auth/me': auth.me, 'GET /api/auth/login': auth.login, 'POST /api/auth/logout': auth.logout };
 const port = +process.argv[2] || 4173;
 createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost:' + port);

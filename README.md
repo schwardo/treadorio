@@ -21,9 +21,9 @@ The full rules are at [treador.io/rules](https://treador.io/rules/).
 
 On treador.io your factory saves itself to the server.
 
-- **Signed in**, it is saved to your account, along with your achievements, which only signed-in players earn. An account is one provider's sign-in; two providers make two accounts.
+- **Signed in**, you can keep up to 50 games, each at its own address (`play/?game=ID`) and listed on the landing page. Achievements are kept with the account, and only signed-in players earn them. An account is one provider's sign-in; two providers make two accounts.
 - **Signed out**, it is saved under a private link, which is the page's address. Anyone with the link can open and change that factory.
-- **Signing in while playing** copies that factory into an empty account, or asks which to keep if the account has one. Opening a factory link while signed in offers a copy. The original is never changed, and achievements are not copied.
+- **Signing in while playing** copies that factory into the account as a new game. Opening a factory link while signed in offers a copy. The original is never changed, and achievements are not copied.
 
 ## The code
 
@@ -33,7 +33,7 @@ The whole game is one self-contained page, `play/index.html`, with no build step
 |---|---|
 | `index.html`, `rules/`, `about/`, `site.css`, `site.js` | The landing, rules and about pages, and the account links on them |
 | `play/index.html` | The game |
-| `api/save.js`, `api/_lib/saves.js` | The save API, a Vercel function storing saves in Vercel Blob |
+| `api/save.js`, `api/games.js`, `api/_lib/saves.js` | Saves by code, and an account's games: Vercel functions storing them in Vercel Blob |
 | `api/auth/`, `api/_lib/auth.js` | Sign-in. No user database: the player's provider and id are in an encrypted cookie |
 | `dev/server.js` | A local stand-in for the site, with saves kept in memory |
 | `test/` | Tests for the save API and sign-in |

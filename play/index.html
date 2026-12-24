@@ -1026,7 +1026,11 @@ function bldRow(g) {
 
 /* ---------- saving ---------- */
 function save() {
-  try { localStorage.setItem(player ? PLAYER_SAVE : SAVE_KEY, JSON.stringify(player ? { id: player.id, at: cloud.at, S, ach: player.ach } : S)); } catch (e) {}
+  if (player && !cloud.game) return;
+  try {
+    localStorage.setItem(player ? GAME_KEY + cloud.game : SAVE_KEY,
+      JSON.stringify(player ? { id: player.id, at: cloud.at, synced: JSON.stringify(cloudDoc()) === cloud.sent, S, ach: player.ach } : S));
+  } catch (e) {}
 }
 function load() { try { const d = JSON.parse(localStorage.getItem(SAVE_KEY)); return d && d.v === 1 && Array.isArray(d.slots) ? d : null; } catch (e) { return null; } }
 
@@ -1922,15 +1926,16 @@ function render() {
 }
 /* ---------- saving to the server ---------- */
 // Only on the hosted site (treador.io). Signed out, the browser makes up a random save code and the
-// server keeps one factory per code; the code is the whole key. Signed in, the server keeps one
-// factory and the achievements for the account, and the address bar carries no code. The two are
-// kept apart, in the browser as well: signing in leaves the signed-out factory where it was, and
-// importing it (or any code) into the account makes a copy. Each save says which earlier save it
-// follows (`prev`); if another browser has saved since, the server refuses and this page says so.
+// server keeps one factory per code; the code is the whole key, and is in the page's address
+// (play/#CODE). Signed in, the account holds any number of games, each at play/?game=ID, and the
+// achievements. The two are kept apart, in the browser as well: a signed-out factory gets into the
+// account only as a copy, in a game of its own, so nothing already there is ever replaced. Each save
+// says which earlier save it follows (`prev`); if another browser has saved since, the server
+// refuses and this page says so.
 const ONLINE = typeof location !== 'undefined' && /^treador\.io$|\.vercel\.app$|^localhost$/.test(location.hostname);
-const PLAYER_KEY = 'treadorio-player', PLAYER_SAVE = 'treadorio-player-save';
+const PLAYER_KEY = 'treadorio-player', GAME_KEY = 'treadorio-game-';   // GAME_KEY + id: this browser's copy of a game in the account
 const CODE_KEY = 'treadorio-code', SYNC_KEY = 'treadorio-sync', CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const cloud = { code: null, at: null, ready: false, busy: false, again: false, hold: false, stale: null, sent: '', providers: [], note: 'Nothing is saved yet. The first save happens once you start walking.' };
+const cloud = { game: null, code: null, at: null, ready: false, busy: false, again: false, hold: false, stale: null, sent: '', providers: [], note: 'Nothing is saved yet. The first save happens once you start walking.' };
 function codeNew() {
   const b = crypto.getRandomValues(new Uint8Array(20));
   return codeClean(Array.from(b, x => CODE_ABC[x & 31]).join(''));
@@ -1946,7 +1951,7 @@ function codeFind(text) {
   return m ? codeClean(m[0]) : codeClean(text);
 }
 // Keep the address bar on the factory's own link, so the page can be bookmarked or shared as it is.
-function cloudLink() { try { history.replaceState(null, '', player ? location.pathname + location.search : '#' + cloud.code); } catch (e) {} }
+function cloudLink() { try { history.replaceState(null, '', location.pathname + (player ? cloud.game ? '?game=' + cloud.game : '' : '#' + cloud.code)); } catch (e) {} }
 // How saving is going: a word or two at the top right, and the whole of it when that is pressed.
 function cloudSay(text, short, bad) {
   cloud.note = text; $('saved').textContent = short || $('saved').textContent; $('saved').title = text; $('saved').className = bad ? 'bad' : '';
@@ -1973,13 +1978,14 @@ function askStale() {
   b.onclick = () => { b.remove(); askDone(() => { cloud.at = cloud.stale; cloud.stale = null; cloud.sent = ''; cloudPush(); }); };
 }
 function cloudRemember() { if (player) { save(); return; } try { localStorage.setItem(CODE_KEY, cloud.code); localStorage.setItem(SYNC_KEY, JSON.stringify({ code: cloud.code, at: cloud.at })); } catch (e) {} }
+// With a code, the save under it; without one, the game that is open.
 function cloudCall(method, code, body) {
-  return fetch('/api/save', { method, cache: 'no-store', headers: Object.assign({ 'content-type': 'application/json' }, code ? { authorization: 'Bearer ' + code } : {}), body: body && JSON.stringify(body) })
+  return fetch(code ? '/api/save' : '/api/games?id=' + cloud.game, { method, cache: 'no-store', headers: Object.assign({ 'content-type': 'application/json' }, code ? { authorization: 'Bearer ' + code } : {}), body: body && JSON.stringify(body) })
     .then(async r => ({ status: r.status, body: await r.json().catch(() => ({})) }));
 }
 const cloudDoc = () => player ? { S, ach: player.ach } : { S };
 async function cloudPush() {
-  if (!ONLINE || !cloud.ready || cloud.hold || cloud.stale != null) return;
+  if (!ONLINE || !cloud.ready || (player && !cloud.game) || cloud.hold || cloud.stale != null) return;
   if (cloud.at == null && !S.t) return; // an untouched new factory is not worth a save
   if (cloud.busy) { cloud.again = true; return; }
   const data = cloudDoc(), text = JSON.stringify(data);
@@ -1991,6 +1997,10 @@ async function cloudPush() {
     else if (r.status === 409) {
       cloud.stale = r.body.at;
       cloudSay('This factory was saved from another browser, so this page has stopped saving.', 'Not saving', true); askStale();
+    }
+    else if (r.status === 410) {
+      cloud.hold = true; cloudSay('This game was deleted from your account, so this page has stopped saving.', 'Not saving', true);
+      ask('This game was deleted', 'It was deleted from your account in another tab or browser. This page still has it.', 'Save it again', () => { cloud.at = null; cloud.hold = false; cloudPush(); }, 'Leave it deleted', () => { gameForget(cloud.game); home(''); });
     }
     else if (r.status === 401 && player) {
       cloudSay('You are signed out, so this is only kept in this browser. Reload the page and sign in again to save it.', 'Not saving', true); tell('Not saving to your account: you are signed out. Reload the page and sign in again.');
@@ -2004,71 +2014,100 @@ async function cloudPush() {
 // Swap the factory being played for another one, stopped.
 function swap(d) { S = d; powerMigrate(); ui.paused = true; ui.sub = ui.bld = null; ui.lastSel = -1; ui.session = 0; }
 function cloudApply(doc) {
-  swap(doc.data.S); if (player) player.ach = achClean(doc.data.ach);
+  swap(doc.data.S); achTake(doc.data.ach);
   cloud.at = doc.at; cloud.stale = null; cloud.sent = JSON.stringify(cloudDoc()); save(); cloudRemember();
 }
+// Achievements are the player's, so what another game earned joins what this browser knows of.
+function achTake(a) { if (player) player.ach = achClean(Object.assign({}, player.ach, a)); }
 function achClean(a) { const out = {}; for (const { id } of ACH) if (a && Number.isFinite(a[id])) out[id] = a[id]; return out; }
 const goodS = d => !!d && d.v === 1 && Array.isArray(d.slots) && Array.isArray(d.belt), goodSave = doc => !!doc && !!doc.data && goodS(doc.data.S);
 /* ---------- accounts ---------- */
 // The signed-out factory this browser holds, if any walking has been done in it.
 function guestFactory() { const d = load(); return goodS(d) && d.t ? d : null; }
-function playerLocal(id) { try { const d = JSON.parse(localStorage.getItem(PLAYER_SAVE)); return d && d.id === id && goodS(d.S) ? d : null; } catch (e) { return null; } }
+function gameLocal(id) { try { const d = JSON.parse(localStorage.getItem(GAME_KEY + cloud.game)); return d && d.id === id && goodS(d.S) ? d : null; } catch (e) { return null; } }
+function gameForget(id) { try { localStorage.removeItem(GAME_KEY + id); } catch (e) {} }
+// Copies of games the server already has need not pile up in this browser.
+function gamesTidy() {
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith(GAME_KEY) && k !== GAME_KEY + cloud.game && JSON.parse(localStorage.getItem(k)).synced) localStorage.removeItem(k); } catch (e) {}
+}
+const GAME_ID = /^[a-z0-9]{10}$/, gameAsked = () => new URLSearchParams(location.search).get('game');
+// Leave for the landing page, where the games are listed; why is something for it to explain.
+function home(why) { cloud.ready = false; cloud.game = null; location.replace('../' + (why ? '?why=' + why : '')); }
+// Start a game of its own in the account. It is saved there once there is some walking in it.
+function gameNew() {
+  cloud.game = Array.from(crypto.getRandomValues(new Uint8Array(10)), x => 'abcdefghijklmnopqrstuvwxyz234567'[x & 31]).join('');
+  cloud.at = null; cloud.sent = ''; swap(newGame()); save(); cloudLink();
+}
 // Who this browser was last signed in as, so the page can open on their factory before the server answers.
 function playerHint() { try { const p = JSON.parse(localStorage.getItem(PLAYER_KEY)); return ONLINE && p && p.id ? p : null; } catch (e) { return null; } }
 function playerSet(p) {
-  const d = p && playerLocal(p.id);
+  const d = p && cloud.game && gameLocal(p.id);
   player = p && { id: p.id, name: p.name, provider: p.provider, ach: achClean(d && d.ach) };
   cloud.at = d && typeof d.at === 'number' ? d.at : null;
   try { if (p) localStorage.setItem(PLAYER_KEY, JSON.stringify({ id: p.id, name: p.name, provider: p.provider })); else localStorage.removeItem(PLAYER_KEY); } catch (e) {}
   return d ? d.S : p ? newGame() : load() || newGame();
 }
 // BRING is set as a sign-in starts from the game, so that the page knows on return to take the
-// factory being played along. TAKEN is the signed-out factory last dealt with, and for whom, so
-// that signing in again does not raise it again until it has been walked in some more.
+// factory being played along. TAKEN is the signed-out factory last copied, for whom, and the game
+// it became, so that signing in again opens that game instead of making another copy.
 const BRING = 'treadorio-bring', TAKEN = 'treadorio-taken';
 function guestMark(d) { let c = ''; try { c = localStorage.getItem(CODE_KEY); } catch (e) {} return [player.id, c, Math.floor(d.t)].join('|'); }
-function guestTaken(d) { try { return localStorage.getItem(TAKEN) === guestMark(d); } catch (e) { return false; } }
-function guestDealt(d) { try { localStorage.setItem(TAKEN, guestMark(d)); } catch (e) {} }
 async function playerStart() {
-  let r = null, bring = false; try { r = await cloudCall('GET', null); } catch (e) {}
-  try { bring = !!sessionStorage.getItem(BRING); } catch (e) {}
-  const guest = guestFactory(), linked = codeFind(location.hash);
-  cloudLink();
-  if (!r || (r.status !== 404 && !(r.status === 200 && goodSave(r.body)))) {
-    cloudSay('Your account could not be reached. The factory is kept in this browser and will be sent when it can be.', 'Not saved', true); return;
+  const asked = gameAsked(), linked = codeFind(location.hash);
+  let bring = asked === 'copy'; try { bring = bring || !!sessionStorage.getItem(BRING); sessionStorage.removeItem(BRING); } catch (e) {}
+  if (linked) { await playerLink(linked); return; }
+  if (bring) {
+    const guest = guestFactory(); if (!guest) { gameNew(); return; }
+    let had = null; try { const t = (localStorage.getItem(TAKEN) || '').split('|'); had = t.pop(); if (t.join('|') !== guestMark(guest) || !GAME_ID.test(had)) had = null; } catch (e) {}
+    if (had) {
+      cloud.game = had; const d = gameLocal(player.id); cloud.at = d ? d.at : null; if (d) swap(d.S);
+      const r = await gameOpen(); if (r === 200) { cloudLink(); return; }
+    }
+    gameNew(); importFactory(guest);
+    try { localStorage.setItem(TAKEN, guestMark(guest) + '|' + cloud.game); } catch (e) {}
+    tell('Copied into your account as a new game. It saves there from now on, and the original is unchanged under its link.'); return;
   }
-  try { sessionStorage.removeItem(BRING); } catch (e) {}
-  if (r.status === 200) { if (r.body.at !== cloud.at) cloudApply(r.body); cloudSay('Loaded your factory from your account.', 'Saved'); }
-  else cloud.at = null;
-  const take = () => { guestDealt(guest); importFactory(guest); tell('Copied into your account. This copy saves there from now on, and the original is unchanged under its link.'); };
-  if (linked) playerLink(linked);
-  else if (!guest) return;
-  else if (!S.t && bring) take();
-  else if (!S.t) ask('Bring your factory along?', 'Your account has no factory yet, and this browser has one from before you signed in. A copy can go into your account; the original stays under its link.', 'Copy it in', take, 'Start a new one');
-  else if (bring && !guestTaken(guest)) ask('Which factory?', `Your account already has a factory (order ${S.order.idx + 1}, ${(S.walked / 1609.344).toFixed(1)} mi). The one you were just playing is at order ${guest.order.idx + 1}, ${(guest.walked / 1609.344).toFixed(1)} mi. Replacing the one in your account cannot be undone.`,
-    'Replace it with a copy of this one', take, 'Keep my account\u2019s', () => guestDealt(guest));
+  if (asked === 'new') { gameNew(); return; }
+  if (!cloud.game) { home(asked ? 'missing' : ''); return; }
+  const local = gameLocal(player.id), got = await gameOpen();
+  if (got === 200) return;
+  if (got === 404) { if (!local || local.at != null) { gameForget(cloud.game); home('missing'); } return; }   // a new game not saved yet is only in this browser
+  if (!local) { home('offline'); return; }
+  cloudSay('Your account could not be reached. The game is kept in this browser and will be sent when it can be.', 'Not saved', true);
 }
-// A factory link opened while signed in: offer a copy, and otherwise leave both factories alone.
+// Bring in the server's save of the open game, unless this browser's own copy follows on from it.
+async function gameOpen() {
+  let r = null; try { r = await cloudCall('GET', null); } catch (e) {}
+  if (!r || (r.status === 200 && !goodSave(r.body))) return 0;
+  if (r.status === 200) { if (r.body.at !== cloud.at) cloudApply(r.body); else {
+      achTake(r.body.data.ach);
+      cloud.sent = JSON.stringify({ S: r.body.data.S, ach: achClean(r.body.data.ach) });   // only what the server lacks is worth a save
+    }
+    cloudSay('Loaded from your account.', 'Saved');
+  }
+  return r.status;
+}
+// A factory link opened while signed in: show it, and offer to copy it into the account.
 async function playerLink(code) {
-  cloudLink();
+  cloud.game = null;
   let r = null; try { r = await cloudCall('GET', code); } catch (e) {}
-  if (!r) { tell('The factory in that link could not be loaded. Check the connection and open it again.'); return; }
-  if (r.status !== 200 || !goodSave(r.body)) { tell(r.status === 404 ? 'Nothing is saved under that link.' : 'The factory in that link could not be loaded.'); return; }
-  const d = r.body.data.S;
-  ask('Copy this factory?', `That link is to a factory at order ${d.order.idx + 1}. ` + (S.t ? 'Copying it into your account replaces the factory you have there, which cannot be undone.' : 'You can copy it into your account.') + ' The original stays as it is.',
-    'Copy it in', () => { importFactory(d); tell('Copied into your account. The original is unchanged under its link.'); }, S.t ? 'Keep mine' : 'No thanks');
+  if (!r || r.status !== 200 || !goodSave(r.body)) { home(r && r.status === 404 ? 'nolink' : 'offline'); return; }
+  const d = JSON.parse(JSON.stringify(r.body.data.S)); swap(r.body.data.S);
+  ask('Copy this game?', 'This is a game saved under a link, and you are signed in. You can copy it into your account as a new game. The original stays as it is.',
+    'Copy it in', () => { gameNew(); importFactory(d); tell('Copied into your account as a new game. The original is unchanged under its link.'); }, 'Back to my games', () => home(''));
 }
 function importFactory(d) { swap(JSON.parse(JSON.stringify(d))); achRebase(); save(); cloudPush(); }
 async function signOut() {
   ui.paused = true; save(); await cloudPush();
   while (cloud.busy) await new Promise(f => setTimeout(f, 100));
-  const synced = JSON.stringify(cloudDoc()) === cloud.sent || (cloud.at == null && !S.t);
+  save();
+  if (cloud.at == null && !S.t) gameForget(cloud.game);
   let ok = false; try { ok = (await fetch('/api/auth/logout', { method: 'POST' })).ok; } catch (e) {}
   if (!ok) { tell('The server could not be reached, so you are still signed in. Try again.'); return; }
-  cloud.ready = false;
-  // Anything the server has not got stays in this browser until the same player signs in here again.
-  try { localStorage.removeItem(PLAYER_KEY); if (synced) localStorage.removeItem(PLAYER_SAVE); } catch (e) {}
-  location.reload();
+  // Anything the server has not got stays in this browser until the same player opens that game here again.
+  cloud.ready = false; cloud.game = null; gamesTidy();
+  try { localStorage.removeItem(PLAYER_KEY); localStorage.removeItem('treadorio-player-save'); } catch (e) {}
+  location.href = '../';
 }
 async function cloudUse(code) {
   let r = null; try { r = await cloudCall('GET', code); } catch (e) {}
@@ -2079,6 +2118,7 @@ async function cloudUse(code) {
 }
 async function cloudInit() {
   if (!ONLINE) return;
+  const why = new URLSearchParams(location.search).get('signin');   // read first: the address is tidied below
   $('moveBtn').hidden = true;
   $('signOut').addEventListener('click', signOut);
   $('saved').addEventListener('click', () => { $('saved').blur(); if (cloud.stale != null) askStale(); else tell(cloud.note); });
@@ -2093,20 +2133,19 @@ async function cloudInit() {
     const was = player;
     if ((me.player && me.player.id) !== (was && was.id)) {
       swap(playerSet(me.player));
-      if (!me.player) { ui.msg = 'You have been signed out, so this is the signed-out factory. Sign in again to get back to yours.'; ui.msgT = Date.now(); }
     }
   }
+  if (me && !player && gameAsked()) { home('needed'); return; }
   acctShow();
   if (player) await playerStart(); else { try { sessionStorage.removeItem(BRING); } catch (e) {} await guestStart(); }
-  const why = new URLSearchParams(location.search).get('signin');
   if (why) {
     ui.msg = why === 'cancelled' ? 'Sign-in was cancelled.' : why === 'expired' ? 'That sign-in took too long. Try again.' : 'Sign-in did not work. Try again.'; ui.msgT = Date.now();
-    try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
   }
+  if (player) { if (!cloud.game && !askNo) return; gamesTidy(); }   // on the way to the landing page
   cloud.ready = true;
   window.addEventListener('hashchange', () => {
     const c = codeFind(location.hash);
-    if (player) { if (c) playerLink(c); }
+    if (player) { if (c) { save(); cloudPush().then(() => { location.replace(location.pathname + '#' + c); }); } }
     else if (c && c !== cloud.code) cloudUse(c).then(cloudLink); else cloudLink();
   });
   cloudPush();
@@ -2205,6 +2244,7 @@ function boot(saved) {
   });
   // Every action a key (or a touch-bar button) can take. Returns false for a key that does nothing.
   function act(k) {
+    if (player && !cloud.game) return false;   // only looking at a linked game
     if (k === ' ') { ui.paused = !ui.paused; if (ui.paused) { save(); cloudPush(); } }
     else if (k === 'ArrowRight' || k === 'd') S.dir = 1;
     else if (k === 'ArrowLeft' || k === 'a') S.dir = -1;
@@ -2249,10 +2289,21 @@ function boot(saved) {
   $('techBtn').addEventListener('click', () => { togglePage('tech'); $('techBtn').blur(); });
   $('powerBtn').addEventListener('click', () => { togglePage('power'); $('powerBtn').blur(); });
   $('goalsBtn').addEventListener('click', () => { togglePage('goals'); $('goalsBtn').blur(); });
-  $('reset').addEventListener('click', () => {
-    if (Date.now() - ui.armed < 4000) { swap(newGame()); ui.armed = 0; save(); cloudPush(); $('reset').textContent = 'New factory'; }
-    else { ui.armed = Date.now(); $('reset').textContent = 'Click again to wipe this factory'; setTimeout(() => { $('reset').textContent = 'New factory'; }, 4000); }
+  // On the site this starts another game and leaves this one saved; elsewhere there is only the one to wipe.
+  // Signed out, this browser forgets the old game's link, so it asks for a second press.
+  const RESET = ONLINE ? 'New game' : 'New factory'; $('reset').textContent = RESET;
+  $('reset').addEventListener('click', async () => {
     $('reset').blur();
+    if (!player && Date.now() - ui.armed >= 4000) {
+      ui.armed = Date.now(); $('reset').textContent = ONLINE ? 'Click again to leave this game for a new one' : 'Click again to wipe this factory';
+      if (ONLINE) tell('This game stays saved under the link in the address bar. Copy it first if you want to come back.');
+      setTimeout(() => { $('reset').textContent = RESET; }, 4000); return;
+    }
+    ui.armed = 0; ui.paused = true;
+    if (!ONLINE) { swap(newGame()); save(); $('reset').textContent = RESET; return; }
+    save(); await cloudPush();
+    if (player) location.href = location.pathname + '?game=new';
+    else { history.replaceState(null, '', '#new'); location.reload(); }
   });
   if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => S);
   setInterval(() => { if (!ui.paused) save(); }, 10000);
@@ -2283,8 +2334,7 @@ function boot(saved) {
 if (typeof document !== 'undefined') {
   // play/#new (the landing page's Play button, when this browser already has a factory) starts a
   // fresh factory under a fresh save code. The old one stays on the server under its own link.
-  // Signed in, it only opens the account's factory: the New factory button is the way to replace that.
-  player = playerHint();
+  player = playerHint(); if (player && GAME_ID.test(gameAsked() || '')) cloud.game = gameAsked();
   const fresh = location.hash === '#new' && !player;
   if (fresh) {
     for (const k of [SAVE_KEY, CODE_KEY, SYNC_KEY]) try { localStorage.removeItem(k); } catch (e) {}
