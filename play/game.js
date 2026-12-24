@@ -981,24 +981,7 @@ function trace(g, off) {
   });
   ctx.closePath();
 }
-function drawItem(item, x, y, s) {
-  const it = ITEMS[item];
-  ctx.fillStyle = it.c; ctx.strokeStyle = it.edge || '#14171a'; ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  if (it.shape === 'circle') ctx.arc(x, y, s, 0, 7);
-  else if (it.shape === 'square' || it.shape === 'chip') ctx.rect(x - s, y - s, 2 * s, 2 * s);
-  else if (it.shape === 'diamond') { ctx.moveTo(x, y - s * 1.25); ctx.lineTo(x + s * 1.25, y); ctx.lineTo(x, y + s * 1.25); ctx.lineTo(x - s * 1.25, y); ctx.closePath(); }
-  else if (it.shape === 'hex') { for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx[i ? 'lineTo' : 'moveTo'](x + s * 1.15 * Math.cos(a), y + s * 1.15 * Math.sin(a)); } ctx.closePath(); }
-  else if (it.shape === 'bar') ctx.rect(x - s * 1.35, y - s * 0.7, s * 2.7, s * 1.4);
-  else if (it.shape === 'tri') { ctx.moveTo(x, y - s * 1.3); ctx.lineTo(x + s * 1.3, y + s); ctx.lineTo(x - s * 1.3, y + s); ctx.closePath(); }
-  else if (it.shape === 'drill') { for (const [a, b] of [[-1.25, -0.8], [0.35, -0.8], [1.45, 0], [0.35, 0.8], [-1.25, 0.8]]) ctx.lineTo(x + a * s, y + b * s); ctx.closePath(); }
-  else if (it.shape === 'star') { for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, r = s * (i % 2 ? 0.65 : 1.45); ctx[i ? 'lineTo' : 'moveTo'](x + r * Math.cos(a), y + r * Math.sin(a)); } ctx.closePath(); }
-  else ctx.arc(x, y, s * 1.2, 0, 7);
-  ctx.fill(); ctx.stroke();
-  if (it.shape === 'ring' || it.shape === 'hex' || it.shape === 'chip') {
-    ctx.fillStyle = '#14171a'; ctx.beginPath(); ctx.arc(x, y, s * 0.42, 0, 7); ctx.fill();
-  }
-}
+const drawItem = (item, x, y, s) => treadorioTiles.item(ctx, ITEMS[item], x, y, s);      // tiles.js draws items and buildings
 /* ---------- belt card: what the selected building takes and makes, and how many of each the belt
    carries now out of the belt limit. Selected is the building picked in the buildings list, if
    that is open, or else the one you are passing. ---------- */
@@ -1130,6 +1113,20 @@ function drawBolt(x, y, s, color) {
   for (const [a, b] of [[0.25, -1], [-0.55, 0.15], [0, 0.15], [-0.25, 1], [0.55, -0.15], [0, -0.15]]) ctx.lineTo(x + a * s, y + b * s);
   ctx.closePath(); ctx.fill(); ctx.stroke();
 }
+// What a building's tile shows (see tiles.js). Each keeps its own count of seconds worked, by the
+// game's clock, so its picture moves only while it works and you walk, faster at a higher level.
+// The depot's moves once for each delivery. None of this is part of the factory, so none is saved.
+const DROP = 1 / 0.55, worked = new WeakMap();      // DROP: seconds the depot's item takes to fall
+function tileOf(sl, si, edge, lw) {
+  const m = sl.m, hq = m.type === 'hq', got = hq ? S.order.idx + '/' + S.order.have : '';
+  let q = worked.get(m); if (!q) worked.set(m, q = { a: hq ? 0 : si * 0.7, t: S.t, got, left: 0 });
+  const dt = Math.max(0, Math.min(1, S.t - q.t)); q.t = S.t;
+  let w = m.state === 'working' || m.state === 'charging';
+  if (hq) { if (got !== q.got) { q.got = got; if (!q.left) q.left = DROP; } w = q.left > 0; q.a = w ? DROP - q.left : 0; q.left = Math.max(0, q.left - dt); }
+  else if (w) q.a += dt * (0.7 + 0.3 * m.level);
+  return { a: q.a, w, level: m.level, edge, lw, item: hq ? ITEMS[S.order.item] : isGen(m) ? null : ITEMS[outOf(sl)], sale: m.prog, day: S.t / DAY,
+    fill: m.type === 'store' ? m.stock / storeCap(m) : m.type === 'battery' ? (m.store || 0) / batCap(m) : 0 };
+}
 function draw() {
   const dpr = window.devicePixelRatio || 1, g = geom();
   if (cv.width !== Math.round(g.w * dpr) || cv.height !== Math.round(g.h * dpr)) { cv.width = Math.round(g.w * dpr); cv.height = Math.round(g.h * dpr); }
@@ -1183,19 +1180,8 @@ function draw() {
       if (sl.terrain) { ctx.fillStyle = css.ink; ctx.font = `600 ${Math.round(bs * 0.36)}px ${css.body}`; ctx.fillText(sl.amount, x, y); }
     } else {
       const edge = edgeOf(m), trouble = edge === css.bad;
-      ctx.fillStyle = css.floor2; ctx.fillRect(x - bs / 2, y - bs / 2, bs, bs);
-      if (m.type === 'store' || m.type === 'battery') { const f = m.type === 'store' ? m.stock / storeCap(m) : (m.store || 0) / batCap(m); ctx.fillStyle = 'rgba(244,197,49,.3)'; ctx.fillRect(x - bs / 2, y + bs / 2 - bs * f, bs, bs * f); }
-      else if (!isGen(m) && m.type !== 'hq' && m.state === 'working') { ctx.fillStyle = 'rgba(116,211,145,.28)'; ctx.fillRect(x - bs / 2, y + bs / 2 - bs * m.prog, bs, bs * m.prog); }
-      ctx.strokeStyle = edge; ctx.lineWidth = trouble ? 4 : 3; ctx.strokeRect(x - bs / 2, y - bs / 2, bs, bs);
-      ctx.fillStyle = css.ink; ctx.font = `${Math.round(bs * 0.4)}px ${css.display}`;
-      ctx.fillText({ mine: 'M', smelter: 'S', assembler: 'A', mill: 'L', store: 'W', market: '$', hq: 'D', plant: 'P', solar: 'V', wind: 'T', battery: 'B' }[m.type], x - bs * 0.2, y - bs * 0.14);
-      if (isGen(m)) drawBolt(x + bs * 0.22, y - bs * 0.16, bs * 0.17, m.on ? WIRE_C : css.dim);
-      else drawItem(m.type === 'hq' ? S.order.item : outOf(sl), x + bs * 0.22, y - bs * 0.16, bs * 0.13);
-      if ((crafts(m) || m.type === 'hq') && m.on) drawBolt(x + bs * 0.5, y - bs * 0.5, bs * 0.14, m.state === 'nopower' ? css.bad : WIRE_C);
-      if (m.type !== 'hq') for (let l = 0; l < 3; l++) {
-        ctx.fillStyle = l < m.level ? css.haz : css.joint;
-        ctx.fillRect(x - bs * 0.36 + l * bs * 0.26, y + bs * 0.24, bs * 0.2, bs * 0.1);
-      }
+      treadorioTiles.draw(ctx, m.type, x, y, bs, tileOf(sl, si, edge, trouble ? 4 : 3));
+      if (m.on) drawBolt(x + bs * 0.46, y - bs * 0.46, bs * 0.24, m.state === 'nopower' ? css.bad : WIRE_C);
     }
     if (si === here) {
       const b = bs / 2 + 6, c = Math.min(10, bs * 0.3); ctx.strokeStyle = css.haz; ctx.lineWidth = 4; ctx.beginPath();

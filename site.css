@@ -60,6 +60,7 @@ table.key td+td{color:var(--dim)}
 ul.items{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 12px}
 ul.items li{display:flex;align-items:center;gap:8px;margin:0}
 ul.items svg{width:24px;height:24px;flex:none}
+ul.tiles canvas{width:48px;height:48px;flex:none}
 .sw.disc{width:14px;height:14px;margin-right:3px;border:0;border-radius:50%;background:var(--c)}
 .sw.disc:nth-last-of-type(1){margin-right:8px}
 #games{margin:44px auto 0;max-width:600px;text-align:left}

@@ -77,22 +77,36 @@
     <tr><td><span class="sw dash"></span>Dashed grey</td><td>An empty plot. A number on it is how much is left in its deposit.</td></tr>
   </table>
 
+  <h3>Buildings</h3>
+  <p>Each kind of building has its own picture. It moves while the building works and stands still when it doesn't. The depot's moves when it takes a delivery.</p>
+  <ul class="items tiles">
+    <li><canvas data-tile="mine" width="96" height="96" aria-hidden="true"></canvas>mine</li>
+    <li><canvas data-tile="smelter" width="96" height="96" aria-hidden="true"></canvas>smelter</li>
+    <li><canvas data-tile="assembler" width="96" height="96" aria-hidden="true"></canvas>assembler</li>
+    <li><canvas data-tile="mill" width="96" height="96" aria-hidden="true"></canvas>steel mill</li>
+    <li><canvas data-tile="store" width="96" height="96" aria-hidden="true"></canvas>warehouse</li>
+    <li><canvas data-tile="market" width="96" height="96" aria-hidden="true"></canvas>market</li>
+    <li><canvas data-tile="hq" width="96" height="96" aria-hidden="true"></canvas>depot</li>
+    <li><canvas data-tile="plant" width="96" height="96" aria-hidden="true"></canvas>power plant</li>
+    <li><canvas data-tile="solar" width="96" height="96" aria-hidden="true"></canvas>solar panel</li>
+    <li><canvas data-tile="wind" width="96" height="96" aria-hidden="true"></canvas>windmill</li>
+    <li><canvas data-tile="battery" width="96" height="96" aria-hidden="true"></canvas>battery</li>
+  </ul>
+
   <h3>Fill and deposits</h3>
   <table class="key">
     <tr><th>Colour</th><th>Means</th></tr>
-    <tr><td><span class="sw fill" style="--c:rgba(116,211,145,.45)"></span>Green fill</td><td>Rises from the bottom as a machine or mine works on its next item. In a market, it fills while the market waits to make its next sale.</td></tr>
-    <tr><td><span class="sw fill" style="--c:rgba(244,197,49,.45)"></span>Yellow fill</td><td>How full a warehouse or battery is.</td></tr>
+    <tr><td><span class="sw fill" style="--c:rgba(116,211,145,.45)"></span>Green fill</td><td>Only in the walking view. Rises from the bottom as a machine or mine works on its next item. In a market, it fills while the market waits to make its next sale.</td></tr>
+    <tr><td><span class="sw fill" style="--c:rgba(244,197,49,.45)"></span>Yellow fill</td><td>How full a warehouse is, in the walking view. On the map its crates show that, and a battery's bars show its charge.</td></tr>
     <tr><td><span class="sw disc" style="--c:#7c95b4;opacity:0.55"></span><span class="sw disc" style="--c:#2e3237;opacity:0.9"></span><span class="sw disc" style="--c:#c8703a;opacity:0.55"></span><span class="sw disc" style="--c:#b9ae98;opacity:0.55"></span>Disc under a plot</td><td>A deposit, glowing in the colour of what it holds: blue-grey iron ore, black coal, orange copper ore or tan stone. It stays under whatever is built on it, and fades almost away once the deposit runs out. Shown on the map only.</td></tr>
   </table>
 
   <h3>Marks on the tile</h3>
   <table class="key">
     <tr><th>Mark</th><th>Means</th></tr>
-    <tr><td>Letter</td><td>What the building is: <b>M</b> mine, <b>S</b> smelter, <b>A</b> assembler, <b>L</b> steel mill, <b>W</b> warehouse, <b>$</b> market, <b>D</b> depot, <b>P</b> power plant, <b>V</b> solar panel, <b>T</b> windmill, <b>B</b> battery.</td></tr>
-    <tr><td>Item badge</td><td>Beside the letter: the item the building makes, stores or sells. On the depot, it is the item the current order wants. It has the same colour and shape as that item on the belt (see below).</td></tr>
-    <tr><td>Bolt beside the letter</td><td>On a power building, in place of the item badge. Orange when it is on the wire, grey when it is not.</td></tr>
-    <tr><td>Bolt in the corner</td><td>A smelter, steel mill or assembler that runs on the wire instead of coal, or a depot taking spare power. Orange while it has power, red when it has none.</td></tr>
-    <tr><td>Bars along the bottom</td><td>The building's level. One yellow bar for each level, up to 3.</td></tr>
+    <tr><td>Item badge</td><td>In the bottom right corner: the item the building makes, stores or sells. It has the same colour and shape as that item on the belt (see below). The depot has no badge: the item over its box is the one the current order wants.</td></tr>
+    <tr><td>Yellow bars</td><td>The building's level, one bar for each, up to 3. They run along the bottom, or up the left side on a mine, smelter, steel mill or windmill.</td></tr>
+    <tr><td>Bolt in the corner</td><td>The building is connected to the wire. Orange, or red on a machine that has no power.</td></tr>
     <tr><td>Orange stub to the belt</td><td>The building is connected to the wire.</td></tr>
     <tr><td>Wires</td><td>Orange lines just outside the belt, thicker on the stretch you are at. The number on each stretch is how many machines it has out of the 3 it can carry: amber when full, red (with the wire dashed) when there are too many and it carries no power.</td></tr>
     <tr><td>Yellow corners</td><td>The plot you are passing, where keys <kbd>1</kbd> to <kbd>4</kbd> act.</td></tr>
@@ -145,6 +159,8 @@
   <p style="margin-top:40px"><a class="btn go" href="../play/">Play</a></p>
 </main>
 <script src="../stats.js"></script>
+<script src="../play/tiles.js"></script>
+<script src="key.js"></script>
 <script src="../site.js" data-page="rules"></script>
 </body>
 </html>

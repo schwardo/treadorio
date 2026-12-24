@@ -27,13 +27,14 @@ On treador.io your factory saves itself to the server every 5 minutes while you 
 
 ## The code
 
-The game is a page and two scripts, with no build step.
+The game is a page and three scripts, with no build step.
 
 | Path | What it is |
 |---|---|
 | `index.html`, `home.js`, `rules/`, `about/`, `site.css`, `site.js` | The landing, rules and about pages, and the account links on them |
 | `stats.js` | Counts page views with Vercel Web Analytics, on treador.io only. It cuts everything after `#` off the address first, since that can be a save code |
 | `play/index.html`, `play/game.js` | The game |
+| `play/tiles.js` | The animated picture of each building, and the items: used by the map and by the key on the rules page (`rules/key.js`) |
 | `play/check.js` | What counts as a factory: used by the game and by the server |
 | `api/save.js`, `api/games.js`, `api/_lib/saves.js` | Saves by code, and an account's games: Vercel functions storing them in Vercel Blob |
 | `api/auth/`, `api/_lib/auth.js` | Sign-in. No user database: the player's provider and id are in an encrypted cookie. Signing out also marks that sign-in as ended in the store (`ended/`), so copies of the cookie stop working |
