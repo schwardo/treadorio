@@ -1760,7 +1760,7 @@ function render() {
 const ONLINE = typeof location !== 'undefined' && /^treador\.io$|\.vercel\.app$|^localhost$/.test(location.hostname);
 const PLAYER_KEY = 'treadorio-player', GAME_KEY = 'treadorio-game-';   // GAME_KEY + id: this browser's copy of a game in the account
 const CODE_KEY = 'treadorio-code', SYNC_KEY = 'treadorio-sync', CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const cloud = { game: null, code: null, at: null, ready: false, busy: false, again: false, hold: false, stale: null, sent: '', providers: [], note: 'Nothing is saved yet. The first save happens once you start walking.' };
+const cloud = { game: null, code: null, at: null, ready: false, busy: false, again: false, hold: false, stale: null, sent: '', next: 0, providers: [], note: 'Nothing is saved yet. The first save happens once you start walking.' };
 function codeNew() {
   const b = crypto.getRandomValues(new Uint8Array(20));
   return codeClean(Array.from(b, x => CODE_ABC[x & 31]).join(''));
@@ -1805,9 +1805,19 @@ function askStale() {
 function cloudRemember() { if (player) { save(); return; } try { localStorage.setItem(CODE_KEY, cloud.code); localStorage.setItem(SYNC_KEY, JSON.stringify({ code: cloud.code, at: cloud.at })); } catch (e) {} }
 // With a code, the save under it; without one, the game that is open.
 function cloudCall(method, code, body) {
-  return fetch(code ? '/api/save' : '/api/games?id=' + cloud.game, { method, cache: 'no-store', headers: Object.assign({ 'content-type': 'application/json' }, code ? { authorization: 'Bearer ' + code } : {}), body: body && JSON.stringify(body) })
+  const text = body && JSON.stringify(body);
+  // A save sent as the page is hidden may be its last: keepalive lets it finish after the page has closed.
+  // Browsers refuse that for more than 64 KB.
+  const keepalive = !!text && document.visibilityState === 'hidden' && new Blob([text]).size < 60000;
+  return fetch(code ? '/api/save' : '/api/games?id=' + cloud.game, { method, cache: 'no-store', headers: Object.assign({ 'content-type': 'application/json' }, code ? { authorization: 'Bearer ' + code } : {}), body: text, keepalive })
     .then(async r => ({ status: r.status, body: await r.json().catch(() => ({})) }));
 }
+// Each save costs a write to the server's store, and players can only be had as cheaply as those are few
+// (Vercel's free plan has 2,000 a month). While walking, one every SAVE_EVERY is enough: this browser keeps
+// its own copy every 10 s, and stopping, hiding or leaving the page saves at once. A game the server
+// has nothing of yet, or a save that failed, is tried again at the next look, every CLOUD_LOOK.
+const SAVE_EVERY = 5 * 60e3, CLOUD_LOOK = 30e3;
+function cloudTick() { if (cloud.at == null || Date.now() >= cloud.next) cloudPush(); }
 const cloudDoc = () => player ? { S, ach: player.ach } : { S };
 async function cloudPush() {
   if (!ONLINE || !cloud.ready || (player && !cloud.game) || cloud.hold || cloud.stale != null) return;
@@ -1818,7 +1828,7 @@ async function cloudPush() {
   cloud.busy = true;
   try {
     const r = await cloudCall('PUT', player ? null : cloud.code, { prev: cloud.at, data, player: player ? player.id : undefined });
-    if (r.status === 200) { cloud.at = r.body.at; cloud.sent = text; cloudRemember(); cloudSay('Saved to ' + (player ? 'your account' : 'the server, under the link in the address bar,') + ' at ' + new Date().toLocaleTimeString() + '.', 'Saved'); }
+    if (r.status === 200) { cloud.at = r.body.at; cloud.sent = text; cloud.next = Date.now() + SAVE_EVERY; cloudRemember(); cloudSay('Saved to ' + (player ? 'your account' : 'the server, under the link in the address bar,') + ' at ' + new Date().toLocaleTimeString() + '.', 'Saved'); }
     else if (r.status === 409) {
       cloud.stale = r.body.at;
       cloudSay('This factory was saved from another browser, so this page has stopped saving.', 'Not saving', true); askStale();
@@ -1988,7 +1998,7 @@ async function cloudInit() {
     else if (c && c !== cloud.code) cloudUse(c).then(cloudLink); else cloudLink();
   });
   cloudPush();
-  setInterval(cloudPush, 30000);
+  setInterval(cloudTick, CLOUD_LOOK);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') cloudPush(); });
 }
 // Signed out, a browser has one factory and its code at a time, and a link is enough to change both: a

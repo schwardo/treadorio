@@ -19,7 +19,7 @@ The full rules are at [treador.io/rules](https://treador.io/rules/).
 
 ## Saving
 
-On treador.io your factory saves itself to the server.
+On treador.io your factory saves itself to the server every 5 minutes while you walk, and whenever you stop or leave the page. The browser keeps its own copy every 10 seconds.
 
 - **Signed in**, you can keep up to 50 games, each at its own address (`play/#ID`) and listed on the landing page. Achievements are kept with the account, and only signed-in players earn them. An account is one provider's sign-in; two providers make two accounts.
 - **Signed out**, it is saved under a private link, which is the page's address. Anyone with the link can open and change that factory. Starting a new game or opening somebody's link puts the present game by, and the landing page lists the ones this browser has had.
@@ -54,7 +54,7 @@ A save can come from anybody, since a link is all it takes to hand one over. The
 
 Saving by code needs no sign-in, so it is limited twice:
 
-- The Vercel project's firewall has a rule, "Rate limit save writes": 20 writes a minute from each address to any path starting `/api/save` or `/api/games`, then 429. The game saves about twice a minute. The rule is kept in Vercel (the project's Firewall page), not in this repository. It has to match by prefix, because `/api/save.js` runs the same function as `/api/save`.
+- The Vercel project's firewall has a rule, "Rate limit save writes": 20 writes a minute from each address to any path starting `/api/save` or `/api/games`, then 429. The game saves every 5 minutes while you walk, and whenever you stop or leave the page. The rule is kept in Vercel (the project's Firewall page), not in this repository. It has to match by prefix, because `/api/save.js` runs the same function as `/api/save`.
 - The server lets one address start 30 new saves a day (`NEW_PER_DAY` in `api/_lib/saves.js`), counted by empty files under `limits/`, named by a hash of the address.
 
 The headers in `vercel.json` allow scripts only from the site's own files. A script or handler (`onclick="..."`) written into a page does not run, so keep all of it in `.js` files.
