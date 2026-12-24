@@ -35,6 +35,7 @@ The whole game is one self-contained page, `play/index.html`, with no build step
 | `play/index.html` | The game |
 | `api/save.js`, `api/games.js`, `api/_lib/saves.js` | Saves by code, and an account's games: Vercel functions storing them in Vercel Blob |
 | `api/auth/`, `api/_lib/auth.js` | Sign-in. No user database: the player's provider and id are in an encrypted cookie |
+| `vercel.json` | The security headers sent with every page. The local server sends the same ones |
 | `dev/server.js` | A local stand-in for the site, with saves kept in memory |
 | `test/` | Tests for the save API and sign-in |
 
@@ -45,6 +46,12 @@ npm test
 ```
 
 Opened straight from disk, `play/index.html` still works and saves to the browser's local storage only.
+
+## Saves are not trusted
+
+A save can come from anybody, since a link is all it takes to hand one over, and the game writes parts of a save into the page as HTML. So a save holding text that could be markup (any of `< > & " ' \``, or text over 200 characters) is refused: by the server when it is saved (`plain` in `api/_lib/saves.js`) and by the game whenever it loads one (`goodS` in `play/index.html`). Every text the game itself keeps in a save is a plain name. Keep it that way, or escape it where it is written out.
+
+The headers in `vercel.json` also forbid inline event handlers (`onclick="..."` in HTML), so the page must not use any. Handlers set from the script are fine.
 
 ## Sign-in settings
 

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeHandlers, firstGame, MAX_GAMES } from '../api/_lib/saves.js';
+import { createHash } from 'node:crypto';
+import { makeHandlers, firstGame, MAX_GAMES, MAX_BYTES, plain } from '../api/_lib/saves.js';
 
 const A = 'ABCDE-FGHJK-LMNPQ-RSTUV', B = '23456-789AB-CDEFG-HJKLM';
 const factory = n => ({ S: { v: 1, slots: [], belt: [], credits: n }, ideas: [], log: {} });
@@ -58,7 +59,7 @@ test('bad requests are turned away', async () => {
   assert.equal((await call('GET', 'short')).status, 401);
   assert.equal((await call('GET', 'abcde-fghjk-lmnpq-rstuv')).status, 401);
   assert.equal((await call('PUT', A, { prev: null, data: { S: { v: 2 } } })).status, 400);
-  assert.equal((await call('PUT', A, { prev: null, data: { ...factory(1), pad: 'x'.repeat(1_000_001) } })).status, 413);
+  assert.equal((await call('PUT', A, { prev: null, data: { ...factory(1), pad: 'x'.repeat(MAX_BYTES + 1) } })).status, 413);
 });
 
 test('games are separate from each other, from other players and from codes', async () => {
@@ -131,9 +132,39 @@ test('an account holds a limited number of games', async () => {
 });
 
 test('an old to-do list and walking log are kept when the new game saves over them', async () => {
-  const { call } = setup();
-  const old = await call('PUT', A, { prev: null, data: { ...factory(1), ideas: [{ id: 'i1' }], log: { s1: { miles: 2 } } } });
-  await call('PUT', A, { prev: old.body.at, data: { S: factory(2).S } });
+  const { call, files } = setup();
+  files.set('saves/' + createHash('sha256').update(A).digest('hex') + '.json', JSON.stringify({ at: 5, data: { ...factory(1), ideas: [{ id: 'i1' }], log: { s1: { miles: 2 } } } }));
+  await call('PUT', A, { prev: 5, data: { S: factory(2).S } });
   const d = (await call('GET', A)).body.data;
   assert.equal(d.S.credits, 2); assert.equal(d.ideas.length, 1); assert.equal(d.log.s1.miles, 2);
+});
+
+test('a save takes no new to-do list or walking log', async () => {
+  const { call } = setup();
+  await call('PUT', A, { prev: null, data: { ...factory(1), ideas: [{ id: 'i1' }], log: { s1: { miles: 2 } } } });
+  const d = (await call('GET', A)).body.data;
+  assert.equal(d.ideas, undefined); assert.equal(d.log, undefined);
+});
+
+// The game writes parts of a factory out as HTML, so text in one must not be able to be markup.
+test('a factory holding markup is refused, wherever in it the markup is', async () => {
+  const { call, as } = setup(), img = '<img src=x onerror=alert(1)>';
+  const bad = [
+    { credits: img }, { credits: [img] }, { order: { item: img } }, { slots: [{ m: { type: 'mine', miss: 'a&b' } }] },
+    { unl: { [img]: true } }, { view: '"quoted"' }, { view: "it's" }, { view: 'x'.repeat(201) },
+  ];
+  for (const more of bad) {
+    const data = { S: { ...factory(1).S, ...more } };
+    assert.equal((await call('PUT', A, { prev: null, data })).status, 400, JSON.stringify(more).slice(0, 60));
+    assert.equal((await as('ann', 'PUT', G, { prev: null, data })).status, 400);
+  }
+  assert.equal((await call('GET', A)).status, 404);
+  let deep = 'x'; for (let i = 0; i < 20; i++) deep = [deep];
+  assert.equal(plain(deep), false, 'too deep to be a factory');
+});
+
+test('the factory the game starts with, and the names it uses, pass', async () => {
+  const { call } = setup();
+  const S = { v: 1, slots: [{ terrain: 'cuore', amount: 80, prospects: 0, m: { type: 'assembler', level: 2, recipe: 'mining_drill', inb: { iron_plate: 2 }, state: 'starved', miss: 'Iron plate and Copper wire', on: false } }], belt: [null, 'iron_ore'], credits: 100.5, order: { idx: 0, item: 'gear' }, view: 'top' };
+  assert.equal((await call('PUT', A, { prev: null, data: { S } })).status, 200);
 });

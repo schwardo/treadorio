@@ -8,7 +8,18 @@
 import { createHash } from 'node:crypto';
 
 export const CODE = /^[A-HJ-NP-Z2-9]{5}(-[A-HJ-NP-Z2-9]{5}){3}$/;
-export const MAX_BYTES = 1_000_000;
+export const MAX_BYTES = 200_000;   // a full factory is a few tens of thousands
+
+// The game writes parts of a save out as HTML, and a save code can be handed to anybody. Every text the
+// game itself keeps in a factory is a plain name, so text that could be markup means it is not one.
+// play/index.html checks the same, since older saves and the browser's own storage never came by here.
+export function plain(v, depth = 0) {
+  if (typeof v === 'string') return v.length <= 200 && !/[<>&"'`]/.test(v);
+  if (v === null || typeof v !== 'object') return true;
+  if (depth > 12) return false;
+  for (const k in v) if (!plain(k) || !plain(v[k], depth + 1)) return false;
+  return true;
+}
 
 const json = (status, body) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
@@ -67,7 +78,7 @@ export function makeHandlers(store, { now = Date.now, player = async () => null 
     const text = await request.text();
     if (Buffer.byteLength(text) > MAX_BYTES) return json(413, { error: 'That save is too large.' });
     const body = parse(text), S = body && body.data && body.data.S;
-    if (!S || S.v !== 1 || !Array.isArray(S.slots) || !Array.isArray(S.belt)) return json(400, { error: 'That is not a Treadorio factory.' });
+    if (!S || S.v !== 1 || !Array.isArray(S.slots) || !Array.isArray(S.belt) || !plain(S)) return json(400, { error: 'That is not a Treadorio factory.' });
     if (p && body.player !== p) return json(401, { error: 'This browser is signed in as someone else now.' });
     const have = await current(path);
     if (have && have.at !== body.prev) return json(409, { error: 'A different save is stored there.', at: have.at });
@@ -77,8 +88,9 @@ export function makeHandlers(store, { now = Date.now, player = async () => null 
     }
     let at = now(); if (have && at <= have.at) at = have.at + 1;
     const data = { S }, old = (have && have.data) || {};
-    // The to-do list and walking log are gone from the game. Keep what older saves hold, for player history later.
-    if (!p) for (const k of ['ideas', 'log']) { const v = body.data[k] ?? old[k]; if (v) data[k] = v; }
+    // The to-do list and walking log are gone from the game. Keep what older saves hold, for player history
+    // later, but take no new ones: nothing reads them, so they would only be free storage for anybody.
+    if (!p) for (const k of ['ideas', 'log']) if (old[k]) data[k] = old[k];
     await store.write(path, JSON.stringify({ at, data }));
     if (p) await achAdd(p, body.data.ach);
     return json(200, { at });
