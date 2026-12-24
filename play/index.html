@@ -56,7 +56,7 @@ h2{margin:0 0 2px;font:22px/1.1 var(--display);letter-spacing:.04em;text-wrap:ba
 .stat small{font:400 15px var(--body);color:var(--dim);text-transform:none;letter-spacing:0}
 #todoList .eta{flex:none;width:8.2em;font-variant-numeric:tabular-nums;color:var(--dim)}
 footer{display:flex;flex-wrap:wrap;gap:4px 22px;align-items:center;padding:6px 18px;font-size:15px;color:var(--dim);background:var(--floor)}
-footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joint);border-radius:3px;padding:0 6px}
+footer kbd,#acct kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joint);border-radius:3px;padding:0 6px}
 #view{margin-left:auto}
 /* The touch bar shows only where the main pointer is a finger; the key hints in the footer then go. */
 #touch{display:none;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 18px;background:var(--floor);border-top:1px solid var(--joint)}
@@ -66,7 +66,7 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
 #touch small{font-size:15px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em;margin-right:2px}
 #touch .big{min-width:120px;font:24px var(--display);letter-spacing:.06em;color:var(--bad);border-color:var(--bad)}
 #touch .big.go{color:#1d1f21;background:var(--ok);border-color:var(--ok)}
-@media (pointer:coarse){#touch{display:flex}footer>span{display:none}footer button{min-height:44px;font-size:17px!important;padding:0 14px!important}}
+@media (pointer:coarse){#touch{display:flex}footer>span,footer button kbd,#acct kbd{display:none}footer button{min-height:44px;font-size:17px!important;padding:0 14px!important}}
 #view,#statsBtn,#techBtn,#powerBtn,#moveBtn,#reset{font:15px var(--body);color:var(--dim);background:none;border:1px solid var(--joint);border-radius:3px;padding:2px 10px;cursor:pointer}
 #reset:hover,#reset:focus-visible{color:var(--ink);border-color:var(--bad);outline:none}
 #view:hover,#view:focus-visible,#statsBtn:hover,#statsBtn:focus-visible,#techBtn:hover,#techBtn:focus-visible,#powerBtn:hover,#powerBtn:focus-visible,#moveBtn:hover,#moveBtn:focus-visible{color:var(--ink);border-color:var(--haz);outline:none}
@@ -108,7 +108,7 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
   <div class="stat">Incline <b id="sIncline">0%</b></div>
   <div class="stat"><b id="sState" class="stop">STOPPED</b></div>
   </div>
-  <div id="acct"><button id="saved" type="button" role="status"></button><button id="goalsBtn" type="button">Achievements</button><span id="who" hidden></span><a id="signIn" href="/api/auth/login?to=play" hidden>Sign in</a><button id="signOut" type="button" hidden>Sign out</button></div>
+  <div id="acct"><button id="saved" type="button" role="status"></button><button id="goalsBtn" type="button">Achievements <kbd>G</kbd></button><span id="who" hidden></span><a id="signIn" href="/api/auth/login?to=play" hidden>Sign in</a><button id="signOut" type="button" hidden>Sign out</button></div>
 </header>
 <main>
   <canvas id="cv" aria-label="The factory loop seen from above"></canvas>
@@ -158,17 +158,12 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
   <span><kbd>-</kbd> <kbd>=</kbd> match your treadmill speed</span>
   <span><kbd>[</kbd> <kbd>]</kbd> match its incline</span>
   <span><kbd>F</kbd> 4&times; desk-test speed</span>
-  <span><kbd>V</kbd> map or walking view</span>
-  <span><kbd>P</kbd> production charts</span>
-  <span><kbd>T</kbd> tech tree</span>
-  <span><kbd>E</kbd> power</span>
-  <span><kbd>G</kbd> achievements</span>
   <span><kbd>L</kbd> wire ahead <kbd>C</kbd> connect here</span>
   <span><kbd>B</kbd> buildings, then <kbd>&uarr;</kbd> <kbd>&darr;</kbd></span>
-  <button id="view" type="button">Switch view</button>
-  <button id="statsBtn" type="button">Production charts</button>
-  <button id="techBtn" type="button">Tech tree</button>
-  <button id="powerBtn" type="button">Power</button>
+  <button id="view" type="button">Switch view <kbd>V</kbd></button>
+  <button id="statsBtn" type="button">Production charts <kbd>P</kbd></button>
+  <button id="techBtn" type="button">Tech tree <kbd>T</kbd></button>
+  <button id="powerBtn" type="button">Power <kbd>E</kbd></button>
   <button id="moveBtn" type="button">Move factory</button>
   <button id="reset" type="button">New factory</button>
 </footer>
@@ -1881,11 +1876,11 @@ function render() {
   put('sSession', (ui.session / 1609.344).toFixed(2) + ' mi');
   put('sTotal', (S.walked / 1609.344).toFixed(1) + ' mi');
   const under = isPage() ? S.back || 'top' : S.view;
-  put('view', isPage() ? (under === 'fp' ? 'Back to the walking view' : 'Back to the overhead map') : under === 'fp' ? 'Show the overhead map' : 'Show the walking view');
-  put('statsBtn', S.view === 'stats' ? 'Hide production charts' : 'Production charts');
-  put('techBtn', S.view === 'tech' ? 'Hide tech tree' : 'Tech tree');
-  put('powerBtn', S.view === 'power' ? 'Hide power' : 'Power');
-  put('goalsBtn', S.view === 'goals' ? 'Hide achievements' : 'Achievements');
+  put('view', (isPage() ? (under === 'fp' ? 'Back to the walking view' : 'Back to the overhead map') : under === 'fp' ? 'Show the overhead map' : 'Show the walking view') + ' <kbd>V</kbd>');
+  put('statsBtn', (S.view === 'stats' ? 'Hide production charts' : 'Production charts') + ' <kbd>P</kbd>');
+  put('techBtn', (S.view === 'tech' ? 'Hide tech tree' : 'Tech tree') + ' <kbd>T</kbd>');
+  put('powerBtn', (S.view === 'power' ? 'Hide power' : 'Power') + ' <kbd>E</kbd>');
+  put('goalsBtn', (S.view === 'goals' ? 'Hide achievements' : 'Achievements') + ' <kbd>G</kbd>');
   put('sPace', S.mph.toFixed(1) + ' mph' + (ui.fast ? ' &times;4' : ''));
   const pay = walkPay();
   put('sIncline', (S.incline || 0).toFixed(1) + '% <small>' + (pay ? `$${pay < 10 ? pay.toFixed(1) : Math.round(pay)} a min` : 'walking pays $0') + '</small>');
