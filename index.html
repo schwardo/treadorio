@@ -23,7 +23,7 @@
     <a class="btn" id="cont" href="play/" hidden>Continue</a>
     <a class="btn" href="rules/">Rules</a>
   </div>
-  <p class="note" id="note" hidden>New Game leaves your last game saved under its own link: press Continue and copy the address if you want to keep it, or sign in to keep all your games in one place.</p>
+  <p class="note" id="note" hidden>New Game keeps your last game, and lists it here in this browser. Sign in to keep all your games in one place.</p>
   <p class="note" id="news" role="status" hidden></p>
   <section id="games" hidden>
     <h2>Your games</h2>
@@ -37,54 +37,6 @@
   </dialog>
 </main>
 <script src="site.js" data-page="home"></script>
-<script>
-// Signed in: New Game and the account's games. Signed out: New Game, and Continue for the game this
-// browser last had. Every game has an address of its own, play/#ID.
-const $ = id => document.getElementById(id), saved = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
-function news(text) { $('news').textContent = text; $('news').hidden = !text; }
-function guest() {
-  const code = saved('treadorio-code'), has = !!saved('treadline-v1');
-  $('games').hidden = true;
-  $('cont').hidden = $('note').hidden = !has; $('cont').href = 'play/' + (code ? '#' + code : '');
-}
-const about = g => `Order ${g.order}, ${(g.walked / 1609.344).toFixed(1)} mi walked, ${g.plots} plots`;
-async function account(p) {
-  $('cont').hidden = $('note').hidden = true;
-  let r = null; try { r = await fetch('/api/games', { cache: 'no-store' }); } catch (e) {}
-  if (!r || !r.ok) { news('Your games could not be loaded. Reload the page to try again.'); return; }
-  const { games } = await r.json(), ul = $('list'); ul.textContent = '';
-  for (const g of games) {
-    const li = document.createElement('li'), a = document.createElement('a'), x = document.createElement('button'), when = document.createElement('small');
-    a.href = 'play/#' + g.id; a.textContent = about(g);
-    when.textContent = 'Saved ' + new Date(g.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }); a.append(when);
-    x.type = 'button'; x.textContent = '\u00d7'; x.title = 'Delete this game'; x.setAttribute('aria-label', 'Delete: ' + about(g));
-    x.addEventListener('click', () => remove(p, g)); li.append(a, x); ul.append(li);
-  }
-  // The signed-out game this browser has, unless it is already in the list as it stands.
-  let S = null; try { S = JSON.parse(saved('treadline-v1')); } catch (e) {}
-  const t = (saved('treadorio-taken') || '').split('|'), id = t.pop();
-  $('copy').hidden = !(S && S.t) || (t.join('|') === [p.id, saved('treadorio-code'), Math.floor(S.t)].join('|') && games.some(g => g.id === id));
-  $('games').hidden = !games.length && $('copy').hidden;
-  $('games').querySelector('h2').hidden = !games.length;
-}
-function sure(g) {
-  const text = about(g) + '. This cannot be undone. Your achievements stay.', d = $('sure');
-  if (!d.showModal) return Promise.resolve(confirm('Delete this game? ' + text));
-  $('which').textContent = text; d.returnValue = ''; d.showModal();
-  return new Promise(f => d.addEventListener('close', () => f(d.returnValue === 'yes'), { once: true }));
-}
-async function remove(p, g) {
-  if (!await sure(g)) return;
-  let ok = false; try { ok = (await fetch(`/api/games?id=${g.id}&player=${p.id}`, { method: 'DELETE' })).ok; } catch (e) {}
-  if (!ok) { news('That game could not be deleted. Reload the page and try again.'); return; }
-  try { localStorage.removeItem('treadorio-game-' + g.id); } catch (e) {}
-  news(''); account(p);
-}
-if (!saved('treadorio-player')) guest();   // else wait for the server, so the buttons do not jump
-document.addEventListener('account', e => { if (e.detail) account(e.detail); else guest(); });
-const said = { missing: 'That game is not in your account. It may have been deleted.', needed: 'Sign in to open that game.', nolink: 'Nothing is saved under that link.', offline: 'The server could not be reached, so that game could not be opened. Try again.' }[new URLSearchParams(location.search).get('why')];
-if (said) { news(said); history.replaceState(null, '', location.pathname); }
-window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });   // back from a game: show it as it is now
-</script>
+<script src="home.js"></script>
 </body>
 </html>

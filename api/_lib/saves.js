@@ -5,21 +5,15 @@
 //   saves/<code hash>.json              { at, data: { S } }
 //   players/<player>/games/<game>.json  { at, data: { S } }
 //   players/<player>/ach.json           achievements, written only when there is a new one
+//   limits/<day>/<address hash>/<code hash>   empty: a new code saved from that address that day
 import { createHash } from 'node:crypto';
+import '../../play/check.js';
 
 export const CODE = /^[A-HJ-NP-Z2-9]{5}(-[A-HJ-NP-Z2-9]{5}){3}$/;
 export const MAX_BYTES = 200_000;   // a full factory is a few tens of thousands
 
-// The game writes parts of a save out as HTML, and a save code can be handed to anybody. Every text the
-// game itself keeps in a factory is a plain name, so text that could be markup means it is not one.
-// play/index.html checks the same, since older saves and the browser's own storage never came by here.
-export function plain(v, depth = 0) {
-  if (typeof v === 'string') return v.length <= 200 && !/[<>&"'`]/.test(v);
-  if (v === null || typeof v !== 'object') return true;
-  if (depth > 12) return false;
-  for (const k in v) if (!plain(k) || !plain(v[k], depth + 1)) return false;
-  return true;
-}
+// What counts as a factory, and the achievements there are: the same file the game uses.
+const { good, ACH } = globalThis.treadorioCheck;
 
 const json = (status, body) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
@@ -29,22 +23,34 @@ const codePath = code => 'saves/' + createHash('sha256').update(code).digest('he
 // Achievements: id -> when it was earned (ms). Once earned they stay, whatever a later save says.
 function mergeAch(a, b) {
   const out = {};
-  for (const from of [a, b]) for (const id in from && typeof from === 'object' ? from : {}) {
-    const t = from[id];
-    if (/^[a-z0-9]{1,20}$/.test(id) && Number.isFinite(t)) out[id] = out[id] == null ? t : Math.min(out[id], t);
+  for (const from of [a, b]) for (const id of ACH) {
+    const t = from && typeof from === 'object' ? from[id] : null;
+    if (Number.isFinite(t)) out[id] = out[id] == null ? t : Math.min(out[id], t);
   }
   return out;
 }
 
 export const GAME = /^[a-z0-9]{10}$/;
 export const MAX_GAMES = 50;
+// Saving by code needs no sign-in and nothing is ever cleared out, so one address can start only so many
+// saves a day. Saving again under a code that is already there is not counted.
+export const NEW_PER_DAY = 30;
+// Whoever has an IPv6 address has the rest of its /64 too, so those count as one.
+export function addressKey(ip, day) {
+  let a = String(ip || 'unknown').trim().toLowerCase();
+  if (a.includes(':') && !a.includes('.')) {
+    const [head, tail] = a.split('::'), h = head ? head.split(':') : [], t = tail ? tail.split(':') : [];
+    a = (tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t]).slice(0, 4).map(x => x.replace(/^0+(?=.)/, '')).join(':');
+  }
+  return createHash('sha256').update(day + ' ' + a).digest('hex').slice(0, 32);
+}
 const gameDir = p => `players/${p}/games/`, gamePath = (p, g) => gameDir(p) + g + '.json', achPath = p => `players/${p}/ach.json`;
 // Accounts first held one factory, at players/<player>.json. It became the game with this id.
 export const firstGame = p => createHash('sha256').update('first game of ' + p).digest('hex').slice(0, 10);
 
 // store: { read(path) -> text or null, write(path, text), list(prefix) -> paths, remove(path) }
 // player(request) -> { id } or null
-export function makeHandlers(store, { now = Date.now, player = async () => null } = {}) {
+export function makeHandlers(store, { now = Date.now, player = async () => null, newPerDay = NEW_PER_DAY } = {}) {
   const parse = text => { try { return JSON.parse(text); } catch (e) { return null; } };
   async function current(path) {
     const text = await store.read(path), d = text == null ? null : parse(text);
@@ -67,6 +73,7 @@ export function makeHandlers(store, { now = Date.now, player = async () => null 
     await store.write(`players/${p}/before-games.json`, text);
     await store.remove(old);
   }
+  const full = () => json(403, { error: `An account holds up to ${MAX_GAMES} games. Delete one first.` });
   const denied = () => json(401, { error: 'Sign in, or use a save code.' });
 
   // Body: { prev, data, player }. prev is the `at` of the save this browser last saw (null for none).
@@ -74,24 +81,33 @@ export function makeHandlers(store, { now = Date.now, player = async () => null 
   // its `at` and leave it alone, so one browser cannot silently wipe out another's progress.
   // player is who the page believes is signed in: a page left open while the browser signed in as
   // somebody else must not save into their account.
+  async function mayStart(request, path) {
+    const day = new Date(now()).toISOString().slice(0, 10), dir = `limits/${day}/${addressKey(request.headers.get('x-real-ip'), day)}/`;
+    if ((await store.list(dir)).length >= newPerDay) return false;
+    await store.write(dir + path.replace(/^saves\/|\.json$/g, ''), '1');
+    return (await store.list(dir)).length <= newPerDay;   // again, for others started at the same moment
+  }
   async function put(request, path, p) {
     const text = await request.text();
     if (Buffer.byteLength(text) > MAX_BYTES) return json(413, { error: 'That save is too large.' });
     const body = parse(text), S = body && body.data && body.data.S;
-    if (!S || S.v !== 1 || !Array.isArray(S.slots) || !Array.isArray(S.belt) || !plain(S)) return json(400, { error: 'That is not a Treadorio factory.' });
+    if (!good(S)) return json(400, { error: 'That is not a Treadorio factory.' });
     if (p && body.player !== p) return json(401, { error: 'This browser is signed in as someone else now.' });
     const have = await current(path);
     if (have && have.at !== body.prev) return json(409, { error: 'A different save is stored there.', at: have.at });
     if (p && !have) {
       if (body.prev != null) return json(410, { error: 'That game was deleted.' });
-      if ((await store.list(gameDir(p))).length >= MAX_GAMES) return json(403, { error: `An account holds up to ${MAX_GAMES} games. Delete one first.` });
+      if ((await store.list(gameDir(p))).length >= MAX_GAMES) return full();
     }
+    if (!p && !have && !await mayStart(request, path)) return json(429, { error: 'Too many new games from your network today. Sign in, or try again tomorrow.' });
     let at = now(); if (have && at <= have.at) at = have.at + 1;
     const data = { S }, old = (have && have.data) || {};
     // The to-do list and walking log are gone from the game. Keep what older saves hold, for player history
     // later, but take no new ones: nothing reads them, so they would only be free storage for anybody.
     if (!p) for (const k of ['ideas', 'log']) if (old[k]) data[k] = old[k];
     await store.write(path, JSON.stringify({ at, data }));
+    // Several new games sent at once can each have found room for one more: take this one back.
+    if (p && !have && (await store.list(gameDir(p))).length > MAX_GAMES) { await store.remove(path); return full(); }
     if (p) await achAdd(p, body.data.ach);
     return json(200, { at });
   }

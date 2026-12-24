@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { makeHandlers, firstGame, MAX_GAMES, MAX_BYTES, plain } from '../api/_lib/saves.js';
+import { makeHandlers, firstGame, MAX_GAMES, MAX_BYTES, NEW_PER_DAY, addressKey } from '../api/_lib/saves.js';
+import { loadGame } from './load-game.js';
 
 const A = 'ABCDE-FGHJK-LMNPQ-RSTUV', B = '23456-789AB-CDEFG-HJKLM';
-const factory = n => ({ S: { v: 1, slots: [], belt: [], credits: n }, ideas: [], log: {} });
+const start = JSON.stringify(loadGame().init()), { plain } = globalThis.treadorioCheck;
+const factory = n => ({ S: { ...JSON.parse(start), credits: n }, ideas: [], log: {} });
 const G = 'aaaaaaaaaa', H = 'bbbbbbbbbb';
 function setup() {
   const files = new Map(); let clock = 1000;
@@ -16,7 +18,7 @@ function setup() {
     const r = await h[method](new Request('https://x' + path, { method, headers, body: body && JSON.stringify(body) }));
     return { status: r.status, body: await r.json() };
   };
-  const call = (method, code, body) => run(save, '/api/save', method, code ? { authorization: 'Bearer ' + code } : {}, body);
+  const call = (method, code, body, ip = '1.2.3.4') => run(save, '/api/save', method, code ? { authorization: 'Bearer ' + code, 'x-real-ip': ip } : {}, body);
   const old = (id, method, body) => run(save, '/api/save', method, { 'x-player': id }, body && { player: id, ...body });
   const as = (id, method, game, body) => run(games, '/api/games' + (game ? `?id=${game}&player=${id}` : ''), method, id ? { 'x-player': id } : {}, body && { player: id, ...body });
   return { files, call, old, as };
@@ -163,8 +165,32 @@ test('a factory holding markup is refused, wherever in it the markup is', async 
   assert.equal(plain(deep), false, 'too deep to be a factory');
 });
 
-test('the factory the game starts with, and the names it uses, pass', async () => {
-  const { call } = setup();
-  const S = { v: 1, slots: [{ terrain: 'cuore', amount: 80, prospects: 0, m: { type: 'assembler', level: 2, recipe: 'mining_drill', inb: { iron_plate: 2 }, state: 'starved', miss: 'Iron plate and Copper wire', on: false } }], belt: [null, 'iron_ore'], credits: 100.5, order: { idx: 0, item: 'gear' }, view: 'top' };
-  assert.equal((await call('PUT', A, { prev: null, data: { S } })).status, 200);
+test('one address can start only so many saves a day, and go on saving the ones it has', async () => {
+  const { call, files } = setup(), code = i => 'AAAAA-AAAAA-AAAAA-AAA' + 'ABCDEFGHJK'[Math.floor(i / 10)] + 'ABCDEFGHJK'[i % 10];
+  let first; for (let i = 0; i < NEW_PER_DAY; i++) { const r = await call('PUT', code(i), { prev: null, data: factory(i) }); assert.equal(r.status, 200); first ??= r.body.at; }
+  assert.equal((await call('PUT', code(50), { prev: null, data: factory(1) })).status, 429);
+  assert.equal((await call('GET', code(50))).status, 404);
+  assert.equal((await call('PUT', code(0), { prev: first, data: factory(7) })).status, 200, 'one it already has');
+  assert.equal((await call('PUT', code(50), { prev: null, data: factory(1) }, '5.6.7.8')).status, 200, 'another address');
+  assert.ok(![...files.keys()].some(k => k.includes('1.2.3.4')), 'the address itself is not stored');
+});
+
+test('saves started all at once cannot pass the daily number, nor games the most an account holds', async () => {
+  const { call, as, files } = setup(), abc = 'ABCDEFGHJK', n = NEW_PER_DAY + 15;
+  await Promise.all(Array.from({ length: n }, (_, i) => call('PUT', 'BBBBB-BBBBB-BBBBB-BBB' + abc[Math.floor(i / 10)] + abc[i % 10], { prev: null, data: factory(i) })));
+  assert.ok([...files.keys()].filter(k => k.startsWith('saves/')).length <= NEW_PER_DAY);
+  await Promise.all(Array.from({ length: MAX_GAMES + 15 }, (_, i) => as('ann', 'PUT', String(i).padStart(10, 'a'), { prev: null, data: factory(i) })));
+  assert.ok((await as('ann', 'GET')).body.games.length <= MAX_GAMES);
+});
+
+test('an IPv6 address counts with the rest of its /64', () => {
+  assert.equal(addressKey('2001:db8:1:2::5', 'd'), addressKey('2001:0db8:1:2:aaaa:bbbb:cccc:dddd', 'd'));
+  assert.notEqual(addressKey('2001:db8:1:2::5', 'd'), addressKey('2001:db8:1:3::5', 'd'));
+  assert.notEqual(addressKey('1.2.3.4', 'd'), addressKey('1.2.3.5', 'd'));
+});
+
+test('made-up achievements are not kept', async () => {
+  const { as, files } = setup();
+  await as('ann', 'PUT', G, { prev: null, data: { ...factory(1), ach: { order1: 5, madeup1: 6, constructor: 7 } } });
+  assert.deepEqual(JSON.parse(files.get('players/ann/ach.json')), { order1: 5 });
 });
