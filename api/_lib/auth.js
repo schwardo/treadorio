@@ -25,6 +25,10 @@ const PROVIDERS = {
   },
 };
 
+// The pages a sign-in can start from, and so return to.
+const PAGES = { home: '/', play: '/play/' };
+const pageOf = to => Object.hasOwn(PAGES, to) ? PAGES[to] : PAGES.play;
+
 export const playerId = key => createHash('sha256').update(key).digest('hex');
 
 // devLogin adds a pretend provider for the local server. Nothing under api/ turns it on.
@@ -54,6 +58,15 @@ export function makeAuth({ env = process.env, fetch = globalThis.fetch, devLogin
     for (const c of cookies) h.append('set-cookie', c);
     return new Response(null, { status: 302, headers: h });
   };
+  const offered = () => {
+    const list = Object.keys(PROVIDERS).filter(keysOf).map(id => ({ id, label: PROVIDERS[id].label }));
+    if (devLogin) list.push({ id: 'dev', label: 'a pretend account' });
+    return list;
+  };
+  const chooser = (list, to) => new Response(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in to Treadorio</title><link rel="stylesheet" href="/site.css"></head>
+<body><header><a class="brand" href="/">TREADORIO</a></header><main class="hero"><h1 style="font-size:44px">Sign in</h1><p class="tag">Each of these is an account of its own, so use the same one every time.</p><div class="buttons">${
+  list.map(p => `<a class="btn" href="/api/auth/login?provider=${p.id}&amp;to=${to}">${p.label}</a>`).join('')}</div></main></body></html>`,
+    { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
   const json = (status, body, cookies = []) => {
     const h = new Headers({ 'content-type': 'application/json', 'cache-control': 'no-store' });
     for (const c of cookies) h.append('set-cookie', c);
@@ -70,34 +83,35 @@ export function makeAuth({ env = process.env, fetch = globalThis.fetch, devLogin
     // Who is signed in, and which providers can be used. Renews a cookie more than a day old.
     async me(request) {
       const p = await player(request);
-      const providers = Object.keys(PROVIDERS).filter(keysOf).map(id => ({ id, label: PROVIDERS[id].label }));
-      if (devLogin) providers.push({ id: 'dev', label: 'a pretend account' });
       const renew = p && Date.now() / 1000 - p.iat > DAY ? [await sessionCookie(request, p)] : [];
-      return json(200, { player: p && { id: p.id, name: p.name, provider: PROVIDERS[p.provider]?.label || p.provider }, providers }, renew);
+      return json(200, { player: p && { id: p.id, name: p.name, provider: PROVIDERS[p.provider]?.label || p.provider }, providers: offered() }, renew);
     },
+    // ?to= is the page to come back to. Without ?provider=, a lone provider is used and several are listed.
     async login(request) {
-      const url = new URL(request.url), name = url.searchParams.get('provider') || '', origin = originOf(request);
+      const url = new URL(request.url), origin = originOf(request), to = Object.hasOwn(PAGES, url.searchParams.get('to')) ? url.searchParams.get('to') : 'play';
+      let name = url.searchParams.get('provider') || '';
       // The sign-in cookie must be set on the same site the provider sends the player back to.
-      if (url.origin !== origin && env.AUTH_ORIGIN) return go(`${origin}/api/auth/login?provider=${encodeURIComponent(name)}`);
+      if (url.origin !== origin && env.AUTH_ORIGIN) return go(`${origin}/api/auth/login${url.search}`);
+      if (!name) { const list = offered(); if (list.length > 1) return chooser(list, to); if (list.length) name = list[0].id; }
       if (devLogin && name === 'dev') {
         const who = url.searchParams.get('as') || 'tester';
-        return go(origin + '/play/', [await sessionCookie(request, { key: 'dev:' + who, name: who, provider: 'dev' })]);
+        return go(origin + pageOf(to), [await sessionCookie(request, { key: 'dev:' + who, name: who, provider: 'dev' })]);
       }
       const keys = keysOf(name);
       if (!keys) return json(404, { error: 'That sign-in is not available.' });
       const p = PROVIDERS[name], state = oauth.generateRandomState(), verifier = oauth.generateRandomCodeVerifier(), nonce = p.oidc ? oauth.generateRandomNonce() : undefined;
-      const to = new URL(p.as.authorization_endpoint);
+      const there = new URL(p.as.authorization_endpoint);
       const q = { client_id: keys.id, redirect_uri: `${origin}/api/auth/callback/${name}`, response_type: 'code', state,
         code_challenge: await oauth.calculatePKCECodeChallenge(verifier), code_challenge_method: 'S256' };
       if (p.scope) q.scope = p.scope;
       if (nonce) q.nonce = nonce;
-      for (const k in q) to.searchParams.set(k, q[k]);
-      return go(to.href, [cookie(request, FLOW, await seal('signin', { name, state, verifier, nonce }, 600), 600)]);
+      for (const k in q) there.searchParams.set(k, q[k]);
+      return go(there.href, [cookie(request, FLOW, await seal('signin', { name, state, verifier, nonce, to }, 600), 600)]);
     },
     async callback(request) {
       const url = new URL(request.url), name = url.pathname.split('/').filter(Boolean).pop(), origin = originOf(request);
-      const done = cookie(request, FLOW, '', 0), fail = why => go(`${origin}/play/?signin=${why}`, [done]);
-      const keys = keysOf(name), flow = await open('signin', request);
+      const keys = keysOf(name), flow = await open('signin', request), page = origin + pageOf(flow && flow.to);
+      const done = cookie(request, FLOW, '', 0), fail = why => go(`${page}?signin=${why}`, [done]);
       if (!keys || !flow || flow.name !== name) return fail('expired');
       const p = PROVIDERS[name], client = { client_id: keys.id }, opts = { [oauth.customFetch]: fetch };
       try {
@@ -114,7 +128,7 @@ export function makeAuth({ env = process.env, fetch = globalThis.fetch, devLogin
         }
         const who = p.who(about);
         if (who.id == null || who.id === '') throw new Error(`${name} gave no player id`);
-        return go(origin + '/play/', [done, await sessionCookie(request, { key: `${name}:${who.id}`, name: String(who.name || 'Player').slice(0, 80), provider: name })]);
+        return go(page, [done, await sessionCookie(request, { key: `${name}:${who.id}`, name: String(who.name || 'Player').slice(0, 80), provider: name })]);
       } catch (e) {
         if (e instanceof oauth.AuthorizationResponseError && e.error === 'access_denied') return fail('cancelled');
         console.error('sign-in failed:', name, e.code || '', e.message);

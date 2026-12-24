@@ -22,8 +22,8 @@ The full rules are at [treador.io/rules](https://treador.io/rules/).
 On treador.io your factory saves itself to the server.
 
 - **Signed in**, it is saved to your account, along with your achievements, which only signed-in players earn. An account is one provider's sign-in; two providers make two accounts.
-- **Signed out**, it is saved under a private link, shown under **Sign in or save code**. Anyone with the link can open and change that factory.
-- **Importing** a link or code while signed in copies that factory into your account. The original is not changed, and achievements are not copied.
+- **Signed out**, it is saved under a private link, which is the page's address. Anyone with the link can open and change that factory.
+- **Signing in while playing** copies that factory into an empty account, or asks which to keep if the account has one. Opening a factory link while signed in offers a copy. The original is never changed, and achievements are not copied.
 
 ## The code
 

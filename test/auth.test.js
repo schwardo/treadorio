@@ -66,11 +66,22 @@ test('cookies that were tampered with, made with another secret, or of the other
 test('only providers with keys are offered, and the pretend one never by default', async () => {
   const auth = makeAuth({ env: { AUTH_SECRET: 's', GOOGLE_CLIENT_ID: 'a', GOOGLE_CLIENT_SECRET: 'b' } });
   assert.deepEqual((await (await auth.me(ask('/x'))).json()).providers, [{ id: 'google', label: 'Google' }]);
-  for (const p of ['dev', 'discord', 'constructor', '']) assert.equal((await auth.login(ask('/api/auth/login?provider=' + p))).status, 404);
+  for (const p of ['dev', 'discord', 'constructor']) assert.equal((await auth.login(ask('/api/auth/login?provider=' + p))).status, 404);
   assert.deepEqual((await (await makeAuth({ env: {} }).me(ask('/x'))).json()), { player: null, providers: [] });
 });
 
 test('sign-in moves to the main address first', async () => {
   const auth = makeAuth({ env: { ...env, AUTH_ORIGIN: site } });
   assert.equal((await auth.login(ask('/api/auth/login?provider=google', '', 'https://other.test'))).headers.get('location'), site + '/api/auth/login?provider=google');
+});
+
+test('one sign-in link: straight to a lone provider, a list of several, and back to the page it began on', async () => {
+  const lone = makeAuth({ env: { AUTH_SECRET: 's', GOOGLE_CLIENT_ID: 'a', GOOGLE_CLIENT_SECRET: 'b' } });
+  const r = await lone.login(ask('/api/auth/login?to=home'));
+  assert.match(r.headers.get('location'), /^https:\/\/accounts\.google\.com/);
+  const back = q => lone.callback(ask('/api/auth/callback/google?error=access_denied&state=' + new URL(q.headers.get('location')).searchParams.get('state'), jar(q))).then(x => x.headers.get('location'));
+  assert.equal(await back(r), site + '/?signin=cancelled');
+  assert.equal(await back(await lone.login(ask('/api/auth/login?to=//evil.test'))), site + '/play/?signin=cancelled');
+  const list = await (await makeAuth({ env }).login(ask('/api/auth/login?to=home'))).text();
+  for (const p of ['google', 'discord', 'github']) assert.ok(list.includes(`provider=${p}&amp;to=home`));
 });
