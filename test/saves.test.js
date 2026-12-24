@@ -160,6 +160,12 @@ test('a factory holding markup is refused, wherever in it the markup is', async 
     assert.equal((await call('PUT', A, { prev: null, data })).status, 400, JSON.stringify(more).slice(0, 60));
     assert.equal((await as('ann', 'PUT', G, { prev: null, data })).status, 400);
   }
+  // Spoofed plain text in m.miss or unknown m.state is refused too.
+  for (const [field, value] of [['miss', 'visit evil.example'], ['state', 'bogus']]) {
+    const d = factory(1); d.S.slots[1].m[field] = value;
+    assert.equal((await call('PUT', A, { prev: null, data: d })).status, 400);
+    assert.equal((await as('ann', 'PUT', G, { prev: null, data: d })).status, 400);
+  }
   assert.equal((await call('GET', A)).status, 404);
   let deep = 'x'; for (let i = 0; i < 20; i++) deep = [deep];
   assert.equal(plain(deep), false, 'too deep to be a factory');

@@ -6,8 +6,10 @@
   'use strict';
   const PER_PLOT = 4;   // belt cells beside each plot (K in game.js)
   const ITEMS = ['ore', 'coal', 'cuore', 'stone', 'plate', 'cuplate', 'brick', 'gear', 'wire', 'steel', 'circuit', 'motor', 'furnace', 'engine', 'generator', 'drill'];
+  const ITEM_NAMES = ['iron ore', 'coal', 'copper ore', 'stone', 'iron plate', 'copper plate', 'brick', 'gear', 'wire', 'steel bar', 'circuit', 'motor', 'furnace', 'engine', 'generator', 'mining drill'];
   const MINED = ['ore', 'coal', 'cuore', 'stone'], MADE = ITEMS.filter(i => !MINED.includes(i));
   const TYPES = ['mine', 'smelter', 'assembler', 'mill', 'store', 'market', 'hq', 'plant', 'solar', 'wind', 'battery'];
+  const STATES = ['idle', 'working', 'starved', 'full', 'depleted', 'nopower', 'charging', 'off'];
   const ACH = ['order1', 'catalog', 'cycle1', 'cycle3', 'sell1', 'sell2', 'sell3', 'power10', 'export1', 'export2', 'ring', 'loop', 'lane3', 'walk5', 'walk26'];
 
   // The game writes parts of a save out as HTML. Every text it keeps in one is a plain name, so text
@@ -23,6 +25,7 @@
   const num = (v, lo = -BIG, hi = BIG) => typeof v === 'number' && v >= lo && v <= hi, whole = (v, lo, hi) => Number.isInteger(v) && num(v, lo, hi);
   const maybe = (v, ok) => v == null || ok(v), nums = (o, keys) => keys.every(k => maybe(o[k], v => num(v)));
   const text = v => typeof v === 'string';
+  const missText = v => typeof v === 'string' && (v === '' || (() => { const parts = v.split(' and '); return parts.length <= 4 && parts.every(n => ITEM_NAMES.includes(n)); })());
   const counts = v => obj(v) && Object.keys(v).every(k => ITEMS.includes(k) && num(v[k]));     // item -> how many
   const tallies = v => obj(v) && Object.values(v).every(n => num(n));
   const history = (h, ok) => Array.isArray(h) && h.length <= 100 && h.every(ok);
@@ -33,7 +36,7 @@
       && (['smelter', 'assembler', 'mill'].includes(m.type) ? MADE.includes(m.recipe) : m.type === 'store' || m.type === 'market' ? ITEMS.includes(m.recipe) : true)
       && counts(m.inb) && Object.values(m.inb).every(n => num(n, 0, 1000))
       && num(m.outb, 0, 1000) && num(m.prog, 0, 1000) && num(m.bad, 0) && maybe(m.stock, v => num(v, 0, 1e6)) && (m.type !== 'store' || num(m.stock))
-      && maybe(m.energy, v => num(v, 0, 1e6)) && maybe(m.state, text) && maybe(m.miss, text)
+      && maybe(m.energy, v => num(v, 0, 1e6)) && maybe(m.state, v => STATES.includes(v)) && maybe(m.miss, missText)
       && nums(m, ['sold', 'store', 'fuel', 'kw', 'kwA', 'pf', 'cap']);
   }
   const slot = sl => obj(sl) && (sl.terrain === null || MINED.includes(sl.terrain)) && num(sl.amount) && maybe(sl.prospects, v => num(v, 0, 1000)) && (sl.m === null || machine(sl.m, sl));
@@ -53,5 +56,5 @@
       && maybe(S.stats, s => obj(s) && num(s.acc) && counts(s.made) && counts(s.used) && history(s.hist, b => obj(b) && counts(b.made) && counts(b.used)))
       && maybe(S.pst, s => obj(s) && num(s.acc) && tallies(s.cur) && history(s.hist, tallies));
   }
-  globalThis.treadorioCheck = { good, plain, PER_PLOT, ITEMS, MINED, MADE, TYPES, ACH };
+  globalThis.treadorioCheck = { good, plain, PER_PLOT, ITEMS, ITEM_NAMES, MINED, MADE, TYPES, STATES, ACH };
 })();

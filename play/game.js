@@ -796,9 +796,10 @@ function statusOf(si) {
     : ` Burns coal: ${COAL_CRAFTS[m.type] === 1 ? 'one for each' : `one for every ${COAL_CRAFTS[m.type]}`} it makes.`;
   return what + stateHtml(m) + fuel;
 }
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function stateHtml(m) {
   return m.state === 'working' ? '<span class="ok">Running.</span>'
-    : m.state === 'starved' ? `<span class="${m.bad >= 30 ? 'bad' : 'warn'}">Waiting for ${m.miss}.</span>`
+    : m.state === 'starved' ? `<span class="${m.bad >= 30 ? 'bad' : 'warn'}">Waiting for ${esc(m.miss)}.</span>`
     : m.state === 'depleted' ? '<span class="bad">Ran dry.</span>'
     : m.state === 'nopower' ? '<span class="bad">No power on its wire.</span>'
     : m.state === 'full' ? '<span class="warn">Output is full. The belt already carries the limit.</span>' : '';
@@ -836,7 +837,7 @@ function bldState(m) {
   if (isGen(m)) return `${Math.round(m.kw || 0)} kW`;
   if (m.type === 'market') return `sold ${m.sold || 0}`;
   return m.state === 'working' ? '<span class="ok">running</span>'
-    : m.state === 'starved' ? `<span class="${m.bad >= 30 ? 'bad' : 'warn'}">waiting for ${m.miss}</span>`
+    : m.state === 'starved' ? `<span class="${m.bad >= 30 ? 'bad' : 'warn'}">waiting for ${esc(m.miss)}</span>`
     : m.state === 'depleted' ? '<span class="bad">ran dry</span>'
     : m.state === 'nopower' ? '<span class="bad">no power</span>'
     : m.state === 'full' ? '<span class="warn">output full</span>' : 'idle';
@@ -1742,8 +1743,8 @@ function render() {
   if (ui.bldSeen != null) { ui.bldSeen = null; $('todoList').parentNode.scrollTop = 0; }
   put('sideTitle', 'Next fixes');
   const tip = advise(), list = todos().slice(0, tip ? 3 : 4);
-  let html = tip ? `<li class="tip"><span>${tip}</span></li>` : '';
-  html += list.map(t => `<li class="s${t.sev}"><span class="eta">${t.tf <= t.tb ? eta(t.tf) + ' ahead' : eta(t.tb) + ' behind'}</span><span>${t.text}</span></li>`).join('');
+  let html = tip ? `<li class="tip"><span>${esc(tip)}</span></li>` : '';
+  html += list.map(t => `<li class="s${t.sev}"><span class="eta">${esc(t.tf <= t.tb ? eta(t.tf) + ' ahead' : eta(t.tb) + ' behind')}</span><span>${esc(t.text)}</span></li>`).join('');
   if (!html) html = '<li class="fine"><span>Everything is running. Upgrade a machine or extend the loop at the depot.</span></li>';
   put('todoList', html);
   put('toast', Date.now() - ui.msgT < 6000 ? ui.msg : '');

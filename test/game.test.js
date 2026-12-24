@@ -8,6 +8,7 @@ const game = loadGame(), { good, ...check } = globalThis.treadorioCheck, copy = 
 
 test('the lists the check goes by are the game\'s own', () => {
   assert.deepEqual(check.ITEMS, Object.keys(game.ITEMS));
+  assert.deepEqual(check.ITEM_NAMES, Object.values(game.ITEMS).map(i => i.name));
   assert.deepEqual([...check.MADE].sort(), Object.keys(game.RECIPES).sort());
   assert.deepEqual([...check.TYPES].sort(), Object.keys(game.TYPE).sort());
   assert.deepEqual(check.ACH, game.ACH.map(a => a.id));
@@ -60,6 +61,33 @@ test('a factory that would stop the page is not a good save', () => {
     assert.equal(good(S), false, spoil.toString());
   }
   for (const v of [null, undefined, 1, 'x', [], {}, { v: 1 }]) assert.equal(good(v), false);
+});
+
+test('machine state and miss are restricted to real game values, and miss is escaped in HTML', () => {
+  for (const ok of ['', 'coal', 'iron plate and wire', 'coal and wire and generator']) {
+    const S = copy(game.init()); S.slots[1].m.state = 'starved'; S.slots[1].m.miss = ok;
+    assert.equal(good(S), true, ok);
+  }
+  for (const bad of ['visit evil.example', 'iron ore and bogus', 'coal and coal and coal and coal and coal', 'iron ore and ']) {
+    const S = copy(game.init()); S.slots[1].m.state = 'starved'; S.slots[1].m.miss = bad;
+    assert.equal(good(S), false, bad);
+  }
+  for (const st of check.STATES) {
+    const S = copy(game.init()); S.slots[1].m.state = st;
+    assert.equal(good(S), true, st);
+  }
+  const badState = copy(game.init()); badState.slots[1].m.state = 'bogus';
+  assert.equal(good(badState), false);
+
+  const S = copy(game.init());
+  S.slots[3].m = game.mk('smelter', 'plate');
+  S.slots[3].m.state = 'starved'; S.slots[3].m.miss = '<img src=x>';
+  game.load(S);
+  assert.match(game.statusOf(3), /&lt;img src=x&gt;/);
+  assert.doesNotMatch(game.statusOf(3), /<img/);
+  const row = game.bldRow({ type: 'smelter', item: 'plate', plots: [3] });
+  assert.match(row, /&lt;img src=x&gt;/);
+  assert.doesNotMatch(row, /<img/);
 });
 
 test('no page has a script or a handler written into it, which the headers forbid', () => {
