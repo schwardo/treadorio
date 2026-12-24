@@ -53,7 +53,7 @@
       && nums(S, ['scrapped', 'soldFor', 'exported', 'scrapT', 'scrapRun'])
       && maybe(S.view, text) && maybe(S.back, text) && maybe(S.unl, obj) && maybe(S.scrapBy, counts)
       && maybe(S.base, b => obj(b) && nums(b, ['orders', 'soldFor', 'exported', 'walked'])) && maybe(S.had, h => Array.isArray(h) && h.every(text))
-      && maybe(S.proj, p => obj(p) && whole(p.stage, 0, 3) && counts(p.got) && num(p.sent, 0) && maybe(p.hold, v => typeof v === 'boolean'))
+      && maybe(S.proj, p => obj(p) && whole(p.stage, 0, 4) && counts(p.got) && nums(p, ['sent', 'laps', 'wait', 'have']) && maybe(p.up, v => num(v, 0, 1e4)) && maybe(p.worlds, v => whole(v, 0, 1e6)) && maybe(p.hold, v => typeof v === 'boolean'))
       && maybe(S.stats, s => obj(s) && num(s.acc) && counts(s.made) && counts(s.used) && history(s.hist, b => obj(b) && counts(b.made) && counts(b.used)))
       && maybe(S.pst, s => obj(s) && num(s.acc) && tallies(s.cur) && history(s.hist, tallies));
   }

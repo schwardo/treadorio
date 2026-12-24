@@ -20,7 +20,7 @@ const COST = { mine: 40, smelter: 50, assembler: 80, mill: 120, store: 60, marke
 // $50, 80, 130, 205, 330...
 const PROSPECT = 80, prospectCost = n => Math.round(50 * Math.pow(1.6, n) / 5) * 5;
 const DIG_COST = 80, DIG_STONE = 100;   // turning an empty plot into a stone deposit
-const TYPE = { mine: 'mine', smelter: 'smelter', assembler: 'assembler', mill: 'steel mill', store: 'warehouse', market: 'market', hq: 'depot', space: 'space center',
+const TYPE = { mine: 'mine', smelter: 'smelter', assembler: 'assembler', mill: 'steel mill', store: 'warehouse', market: 'market', hq: 'depot', space: 'special project area',
   plant: 'coal power plant', solar: 'solar panel', wind: 'windmill', battery: 'battery' };
 const plural = (t, n) => n === 1 ? TYPE[t] : t === 'battery' ? 'batteries' : TYPE[t] + 's';
 const STORE_PER_LEVEL = 20, storeCap = m => STORE_PER_LEVEL * m.level;
@@ -209,6 +209,7 @@ function pstats() { if (!S.pst) S.pst = { acc: 0, cur: {}, hist: [] }; return S.
 // batteries; whatever the sun, wind and plants have spare charges the batteries. When there is
 // not enough, every machine on that network slows by the same share (m.pf).
 function gridStep(dt) {
+  if (S.proj && spaceAt() >= 0 && !S.slots[spaceAt()].m.on) S.proj.wait = 0;
   const net = nets(), sun = sunNow(S.t), wind = windNow(S.t), pst = pstats(), add = (k, v) => { if (v > 0) pst.cur[k] = (pst.cur[k] || 0) + v * dt; };
   const groups = new Map();
   S.slots.forEach((sl, si) => {
@@ -237,25 +238,27 @@ function gridStep(dt) {
     const fromP = Math.min(P, need); need -= fromP;
     const fromB = Math.min(B, need); need -= fromB;
     const frac = D > 0 ? (D - need) / D : 1;
-    const charge = Math.min(Bin, R - fromR + P - fromP), chargeR = Math.min(charge, R - fromR), chargeP = charge - chargeR;
+    // the special project's uplink comes after the machines and before the batteries charge, and may drain them
+    const up = gp.space ? projUp(R - fromR + P - fromP + B - fromB, dt) : 0, upR = Math.min(up, R - fromR), upP = Math.min(up - upR, P - fromP), upB = up - upR - upP;
+    if (gp.space) { gp.space.kw = -up; add('u:beam', up); }
+    const charge = upB > 0 ? 0 : Math.min(Bin, R - fromR - upR + P - fromP - upP), chargeR = Math.min(charge, R - fromR - upR), chargeP = charge - chargeR;
     gp.use.forEach((m, k) => { m.pf = frac; m.kw = -want[k] * frac; add('u:' + m.type, want[k] * frac); });
     // a connected depot takes the sun and wind left over after that; coal is never burned for it
-    // (the space center first, once it is beaming; either way it counts as spare power put to use)
-    const to = gp.space || gp.hq, exp = to ? R - fromR - chargeR : 0;
-    if (to) { to.kw = -exp; S.exported = (S.exported || 0) + exp * dt; add(gp.space ? 'u:beam' : 'u:hq', exp); if (gp.space) projBeam(exp * dt); }
-    const rUsed = R ? (fromR + chargeR + exp) / R : 0;
+    const exp = gp.hq ? R - fromR - upR - chargeR : 0;
+    if (gp.hq) { gp.hq.kw = -exp; S.exported = (S.exported || 0) + exp * dt; add('u:hq', exp); }
+    const rUsed = R ? (fromR + upR + chargeR + exp) / R : 0;
     for (const [m, kw] of gp.gen) { m.kw = kw * rUsed; m.cap = kw; m.state = m.kw > 0.5 ? 'working' : 'idle'; m.bad = 0; add('g:' + m.type, m.kw); }
-    const pOut = fromP + chargeP;
+    const pOut = fromP + upP + chargeP;
     gp.plants.forEach((m, k) => {
       m.kw = P ? pOut * pcap[k] / P : 0; m.energy = (m.energy || 0) - m.kw * dt;
       while (m.energy < 0 && (m.inb.coal || 0) > 0) { m.inb.coal--; m.energy += COAL_KJ; }
       if (m.energy < 0) m.energy = 0;
       m.state = !pcap[k] ? 'starved' : m.kw > 0.5 ? 'working' : 'idle'; m.miss = 'coal';
-      m.bad = m.state === 'starved' && D > 0 ? (m.bad || 0) + dt : 0;
+      m.bad = m.state === 'starved' && (D > 0 || gp.space) ? (m.bad || 0) + dt : 0;
       add('g:plant', m.kw);
     });
     gp.bats.forEach((m, k) => {
-      const out = B ? fromB * bout[k] / B : 0, inn = Bin ? charge * bin[k] / Bin : 0;
+      const out = B ? (fromB + upB) * bout[k] / B : 0, inn = Bin ? charge * bin[k] / Bin : 0;
       m.store = Math.max(0, Math.min(batCap(m), (m.store || 0) + (inn - out) * dt)); m.kw = out - inn;
       m.state = out > 0.5 ? 'working' : inn > 0.5 ? 'charging' : 'idle'; m.bad = 0;
       add('g:battery', out); add('u:battery', inn);
@@ -307,7 +310,7 @@ function connectHere() {
   if (needsPower(m) && m.on) { flash(`${cap(pl(m.recipe))} can only be made on power, so this ${TYPE[m.type]} stays on the wire.`); return; }
   if (crafts(m) && connectLock(sel())) { flash(connectLock(sel()) + '.'); return; }
   m.on = !m.on;
-  flash(takesSpare(m) ? (m.on ? `Connected. The ${TYPE[m.type]} takes spare sun and wind power from its wire${m.type === 'space' && !beaming() ? ', once the dish is built' : ''}.` : `Disconnected. The ${TYPE[m.type]} takes no more power.`) : crafts(m) ? (m.on ? `Connected. This ${TYPE[m.type]} now runs on power, not coal.` : `Disconnected. This ${TYPE[m.type]} burns coal again.`)
+  flash(takesSpare(m) ? (m.on ? `Connected. The ${TYPE[m.type]} ${m.type === 'space' ? 'can take power from its wire when the project needs it' : 'takes spare sun and wind power from its wire'}.` : `Disconnected. The ${TYPE[m.type]} takes no more power.`) : crafts(m) ? (m.on ? `Connected. This ${TYPE[m.type]} now runs on power, not coal.` : `Disconnected. This ${TYPE[m.type]} burns coal again.`)
     : m.on ? `Connected. This ${TYPE[m.type]} feeds the wire.` : `Disconnected. This ${TYPE[m.type]} no longer feeds the wire.`);
   save();
 }
@@ -340,46 +343,76 @@ function unlocks() {
   if (u.store && !u.market && (S.scrapped || 0) >= MARKET_SCRAP) { u.market = true; flash(`The depot has scrapped ${MARKET_SCRAP} items. Markets are unlocked: build one on an empty plot to sell surplus items.`); }
 }
 
-/* ---------- the space project ----------
-   The end of the game: a radar dish in the middle of the loop, built by one building, the space
-   center, in four stages. The first three take items off the belt at its plot and pay nothing. The last
-   never ends: it beams data into space with all the sun and wind power its wire has spare, and
-   counts the petabytes. (Not coal, which it would burn until the deposits ran out.) S.proj: { stage,
-   got: item -> how many this stage, sent: kJ beamed, hold: paused }. It outlasts the building, so a space center can be
-   demolished and built again elsewhere for nothing. */
-const COURIER = 4, PROJ_UNLOCK = 10, PB_KJ = 1000;   // open from order 11; one petabyte per MJ
+/* ---------- the special project ----------
+   What it builds is a surprise. Until a player sees it, nothing on a page may say: not the rules, the tech
+   tree, the achievement, the building's picture or its menu. A stage is named only once it is reached.
+   The end of the game: a radar dish in the middle of the loop, built by one building, the special
+   project area (type 'space'), in five stages. Three take items off the belt at its plot and pay nothing; the fourth
+   counts laps walked. The last sends WORLD_B bytes, starting at 1 KB/s and speeding up by the same share every
+   second (UP_TIME seconds in all), and the power it needs climbs the same way from UP_KW0 to UP_KW1. It takes
+   what the machines leave of the sun, wind, coal plants and batteries on its wire; with less than it needs it
+   stalls, sending nothing and using nothing, and looks again every UP_RETRY seconds. Sent, that is one world,
+   and the last stage begins again. S.proj: { stage, got: item -> how many this stage, laps, up: seconds of
+   sending so far in this world, worlds, hold: paused, wait: seconds until it looks again, have: kW it found }.
+   It outlasts the building, so an area can be demolished and built again elsewhere for nothing. */
+const COURIER = 4, PROJ_UNLOCK = 10;   // open from order 11
+const WORLD_B = 2.1e21, UP_B0 = 1000, UP_TIME = 1200, UP_KW0 = 10, UP_KW1 = 10000, UP_RETRY = 10;
+const UP_K = (() => { let k = 0.03; for (let i = 0; i < 60; i++) k = Math.log(WORLD_B * k / UP_B0 + 1) / UP_TIME; return k; })();   // the growth a second that sends it all in UP_TIME
 const spaceAt = () => S.slots.findIndex(sl => sl.m && sl.m.type === 'space');
-const projInit = () => S.proj || (S.proj = { stage: 0, got: {}, sent: 0, hold: false });
+const projInit = () => S.proj || (S.proj = { stage: 0, got: {}, laps: 0, up: 0, worlds: 0, hold: false });
 const STAGES = [
-  { name: 'Excavation', what: 'levels the ground', need: { drill: 10 } },
-  { name: 'Construction', what: 'puts up the scaffolding', need: { steel: 40, brick: 80 } },
-  { name: 'Assembly', what: 'builds the radar dish', need: { circuit: 80 } },
-  { name: 'Microwave energy', what: 'beams data into space', need: {} },
+  { name: 'Excavation', need: { drill: 10 } },
+  { name: 'Construction', need: { steel: 40, brick: 80 } },
+  { name: 'Assembly', need: { circuit: 80 } },
+  { name: 'Neural scanning', need: {}, laps: 3 },
+  { name: 'Connectome uplink', need: {} },
 ];
-const BEAM = STAGES.length - 1, petabytes = () => S.proj ? S.proj.sent / PB_KJ : 0, pbText = () => { const v = petabytes(); return (v < 100 ? (Math.floor(v * 10) / 10).toFixed(1) : Math.floor(v).toLocaleString('en-US')) + ' PB'; };
-const projLeft = X => { const p = S.proj; return !p || p.hold || p.stage >= BEAM || spaceAt() < 0 ? 0 : Math.max(0, (STAGES[p.stage].need[X] || 0) - (p.got[X] || 0)); };
-const beaming = () => !!S.proj && S.proj.stage === BEAM && !S.proj.hold;
+const BEAM = STAGES.length - 1, SCAN = BEAM - 1;
+const projOn = st => !!S.proj && S.proj.stage === st && !S.proj.hold && spaceAt() >= 0, beaming = () => projOn(BEAM), scanning = () => projOn(SCAN);
+const projLeft = X => { const p = S.proj; return !p || p.hold || p.stage >= SCAN || spaceAt() < 0 ? 0 : Math.max(0, (STAGES[p.stage].need[X] || 0) - (p.got[X] || 0)); };
+const lapsNow = () => Math.min(STAGES[SCAN].laps, Math.abs(S.proj.laps || 0)), worldsDone = () => S.proj && S.proj.worlds || 0;
+const upSent = () => UP_B0 / UP_K * (Math.exp(UP_K * (S.proj.up || 0)) - 1), upRate = () => UP_B0 * Math.exp(UP_K * (S.proj.up || 0));
+const upNeed = (t = S.proj.up || 0) => UP_KW0 * Math.pow(UP_KW1 / UP_KW0, Math.min(1, t / UP_TIME));
+const bytes = v => { let u = 0; while (v >= 999.5 && u < 7) { v /= 1000; u++; } return `${v < 9.95 && u ? v.toFixed(1) : Math.round(v)} ${['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB'][u]}`; };
+const watts = kw => kw < 999.5 ? `${Math.round(kw)} kW` : `${(kw / 1000).toFixed(1)} MW`;
 // How far along the present stage is, 0 to 1.
 function projPart() {
   const p = S.proj; if (p.stage === BEAM) return 1;
+  if (p.stage === SCAN) return lapsNow() / STAGES[SCAN].laps;
   const need = STAGES[p.stage].need, sum = o => Object.keys(need).reduce((a, k) => a + (o[k] || 0), 0);
   return sum(p.got) / sum(need);
 }
 function projCount() {
-  const p = S.proj; if (p.stage === BEAM) return `${pbText()} sent into space`;
+  const p = S.proj;
+  if (p.stage === BEAM) return `${bytes(upSent())} of ${bytes(WORLD_B)}${p.worlds ? `, world ${p.worlds + 1}` : ''}`;
+  if (p.stage === SCAN) return `${Math.floor(lapsNow() * 10) / 10} of ${STAGES[SCAN].laps} laps`;
   return Object.entries(STAGES[p.stage].need).map(([k, n]) => `${p.got[k] || 0} of ${n} ${pl(k)}`).join(', ');
+}
+function projNext() {
+  const p = S.proj; p.stage++; p.got = {}; p.laps = 0; p.up = 0;
+  flash(`Special project: ${STAGES[p.stage - 1].name.toLowerCase()} is done. Stage ${p.stage + 1}, ${STAGES[p.stage].name.toLowerCase()}, ${p.stage === BEAM ? 'takes power, and more of it all the time: connect the special project area to a wire'
+    : p.stage === SCAN ? `needs you to walk ${STAGES[SCAN].laps} laps of the loop` : 'takes ' + Object.keys(STAGES[p.stage].need).map(pl).join(' and ')}.`);
 }
 function projTake(X) {
   const p = S.proj; p.got[X] = (p.got[X] || 0) + 1;
   if (!SIM) { ui.couriers.push({ item: X, t: S.t }); if (ui.couriers.length > 40) ui.couriers.shift(); }
-  if (Object.keys(STAGES[p.stage].need).some(k => projLeft(k) > 0)) return;
-  p.stage++; p.got = {};
-  flash(`Space project: ${STAGES[p.stage - 1].name.toLowerCase()} is done. Stage ${p.stage + 1}, ${STAGES[p.stage].name.toLowerCase()}, ${p.stage === BEAM ? 'takes spare sun and wind power: connect the space center to a wire' : 'takes ' + Object.keys(STAGES[p.stage].need).map(pl).join(' and ')}.`);
+  if (!Object.keys(STAGES[p.stage].need).some(k => projLeft(k) > 0)) projNext();
 }
-function projBeam(kj) {
-  const p = S.proj, first = p.sent < PB_KJ; p.sent += kj;
-  if (first && p.sent >= PB_KJ) { ui.wonT = S.t; flash('The first petabyte is on its way into space. The dish keeps sending for as long as it has spare power.'); }
+// Laps count ground covered one way round: turning back undoes some.
+function projLap(part) { S.proj.laps = (S.proj.laps || 0) + part; if (lapsNow() >= STAGES[SCAN].laps) projNext(); }
+// One step of the uplink with `have` kW to be had. Returns the kW it takes.
+function projUp(have, dt) {
+  const p = S.proj, need = upNeed((p.up || 0) + dt); p.have = have; p.wait = Math.max(0, (p.wait || 0) - dt);
+  if (p.wait > 0) return 0;
+  if (have < need - 1e-6) { p.wait = UP_RETRY; return 0; }
+  p.up = (p.up || 0) + dt;
+  if (p.up >= UP_TIME - 1e-6) {
+    p.up = 0; p.worlds = (p.worlds || 0) + 1; ui.wonT = S.t;
+    flash(p.worlds === 1 ? 'The connectome is through: 2.1 zettabytes, one whole world. The next one starts again at 1 KB/s.' : `World ${p.worlds} is through. The next one starts again at 1 KB/s.`);
+  }
+  return need;
 }
+const stalled = () => beaming() && (S.proj.wait || 0) > 0;
 
 /* ---------- achievements ----------
    Earned by a signed-in player and kept with the account (player.ach: id -> when, in ms), so they
@@ -410,7 +443,7 @@ const ACH = [
   { id: 'lane3', name: 'Three lanes', what: 'Build the third belt lane', need: 3, have: () => lanes().length },
   { id: 'walk5', name: 'Five miler', what: 'Walk 5 miles in this factory', need: 5, have: miles, fmt: v => v.toFixed(1) + ' mi' },
   { id: 'walk26', name: 'Marathon', what: 'Walk 26.2 miles in this factory', need: 26.2, have: miles, fmt: v => v.toFixed(1) + ' mi' },
-  { id: 'space', name: 'Signal sent', what: 'Finish the space dish and beam a petabyte', need: 1, have: petabytes, fmt: v => v.toFixed(1) + ' PB' },
+  { id: 'space', name: 'Special project (1 world)', what: 'See the special project through', need: 1, have: worldsDone, fmt: v => v + (v === 1 ? ' world' : ' worlds') },
 ];
 const achNeed = a => typeof a.need === 'function' ? a.need() : a.need;
 const achCount = () => player ? ACH.filter(a => player.ach[a.id] != null).length : 0;
@@ -441,7 +474,7 @@ function deliver() {
     S.credits += o.reward;
     flash(`Order ${o.idx + 1} filled: ${o.need} ${pl(o.item)}. Bonus $${o.reward}.`);
     S.order = orderAt(o.idx + 1);
-    if (S.order.idx === PROJ_UNLOCK) flash('Space centers are unlocked. Build one on an empty plot, under More, to start the last big project.');
+    if (S.order.idx === PROJ_UNLOCK) flash('The Special Project Area is unlocked. Build it on an empty plot, under More, and see what comes of it.');
   }
 }
 const BUCKET = 30, KEEP = 40, QMIN = -2, QMAX = 4, JAM_SHOWN = 60;   // a jam stays on the fix list for 60 s of walking after the last scrapped item
@@ -578,7 +611,7 @@ function tickMachine(sl, dt) {
   const m = sl.m; if (!m || m.type === 'hq') return;
   if (m.type === 'store') { m.state = m.stock >= storeCap(m) ? 'full' : 'idle'; return; }
   if (m.type === 'market') { m.prog = Math.min(1, m.prog + dt * LVL[m.level] / MARKET_TIME); m.state = m.prog < 1 ? 'working' : 'idle'; return; }
-  if (m.type === 'space') { projInit(); m.prog = Math.max(0, m.prog - dt / COURIER); m.state = m.prog > 0 || (beaming() && m.on && m.kw < -0.5) ? 'working' : 'idle'; return; }
+  if (m.type === 'space') { projInit(); m.prog = Math.max(0, m.prog - dt / COURIER); m.state = m.prog > 0 || scanning() || (beaming() && m.on && m.kw < -0.5) ? 'working' : 'idle'; return; }
   if (isGen(m)) return;                 // power buildings are run by gridStep
   const sp = LVL[m.level];
   if (m.type === 'mine') {
@@ -613,6 +646,7 @@ const AGAINST_BELT = 0.75, pace = dir => S.mph * 0.44704 * (dir > 0 ? 1 : AGAINS
 function advance(dt) {
   const d = S.mph * 0.44704 * dt;
   S.pos = mod(S.pos + S.dir * pace(S.dir) * dt, loopLen());
+  if (scanning()) projLap(S.dir * pace(S.dir) * dt / loopLen());
   S.walked += d; ui.session += d; S.t += dt;
   S.payAcc = (S.payAcc || 0) + d * (S.incline || 0) / 100 * CLIMB_PAY;
   while (S.payAcc >= 1) { S.payAcc -= 1; S.credits++; }
@@ -662,6 +696,10 @@ function todos() {
     const si = r[0], fwd = mod((si * SPACING - S.pos) * S.dir, L), back = L - fwd;
     out.push({ si, sev: 2, fwd, back,
       text: `The wire from here has ${runLoad(r)} machines on one stretch and carries no power: the most is ${RUN_MAX}. Put a power building between them, or disconnect one.` });
+  }
+  if (stalled()) {
+    const si = spaceAt(), fwd = mod((si * SPACING - S.pos) * S.dir, L);
+    out.push({ si, sev: 2, fwd, back: L - fwd, text: `The special project has stalled. It needs ${watts(upNeed())} and its wire has ${watts(S.proj.have || 0)} to spare.` });
   }
   if (S.scrapT != null && S.t - S.scrapT < JAM_SHOWN) {
     const cnt = {}; for (const b of lanes()) for (const it of b) if (it) cnt[it] = (cnt[it] || 0) + 1;
@@ -737,7 +775,7 @@ function menu() {
     return { title: `Plot ${si + 1}: ${sl.terrain ? 'over the deposit' : 'empty'}, more to build`, opts: paged([
       { label: `Warehouse&hellip; <small>$${COST.store}, pick an item to store</small>`, cost: 0, sub: 'store', lock: unl().store ? null : 'Unlocks when a smelter or assembler is held up by the belt limit' },
       { label: `Market&hellip; <small>$${COST.market}, pick an item to sell</small>`, cost: 0, sub: 'market', lock: unl().market ? null : `Unlocks ${unl().store ? '' : 'after warehouses, '}when the depot has scrapped ${MARKET_SCRAP} items (${S.scrapped || 0} so far)` },
-      ...(S.order.idx < PROJ_UNLOCK || spaceAt() >= 0 ? [] : [opt(`Space center <small>${S.proj ? 'Carries on with the project' : 'Builds a radar dish in the middle, in 4 stages'}</small>`, S.proj ? 0 : COST.space, () => { sl.m = mk('space'); projInit(); })]),
+      ...(S.order.idx < PROJ_UNLOCK || spaceAt() >= 0 ? [] : [opt(`Special Project Area <small>${S.proj ? 'Carries on with the project' : 'For something big'}</small>`, S.proj ? 0 : COST.space, () => { sl.m = mk('space'); projInit(); })]),
       opt(`Dig for stone <small>Makes this plot a deposit of ${DIG_STONE} stone</small>`, DIG_COST, () => { sl.terrain = 'stone'; sl.amount = DIG_STONE; }, sl.terrain ? 'This plot already has a deposit' : S.order.idx >= unlockOf('stone') ? null : `Unlocks at order ${unlockOf('stone') + 1}`),
       { label: 'Power&hellip; <small>Power plant, battery, solar, wind, wires</small>', cost: 0, sub: 'power' } ]) };
   }
@@ -760,7 +798,7 @@ function menu() {
         : opt('Turn the limit off <small>Machines add until the belt jams and the depot scraps the overflow</small>', 0, () => { S.qoff = true; })) ] };
   }
   if (ui.sub === 'power') return { title: `Plot ${si + 1}: power and wires`, opts: powerOpts(si) };
-  const pw = { label: `Power&hellip; <small>${crafts(m) ? (m.on ? 'Runs on the wire' : 'Burns coal') : isGen(m) ? (m.on ? 'Feeds the wire' : 'Not connected') : takesSpare(m) ? (m.on ? 'Takes spare power' : 'Can take spare power') : 'Wires'}</small>`, cost: 0, sub: 'power' };
+  const pw = { label: `Power&hellip; <small>${crafts(m) ? (m.on ? 'Runs on the wire' : 'Burns coal') : isGen(m) ? (m.on ? 'Feeds the wire' : 'Not connected') : m && m.type === 'space' ? (m.on ? 'On the wire' : 'Not on a wire') : takesSpare(m) ? (m.on ? 'Takes spare power' : 'Can take spare power') : 'Wires'}</small>`, cost: 0, sub: 'power' };
   if (!m) {
     // A deposit can take any building, not just a mine. Building over it leaves the deposit in
     // the ground, untouched: demolish the building and the plot is a deposit again.
@@ -772,11 +810,11 @@ function menu() {
       { label: `Smelter&hellip; <small>$${COST.smelter}, pick a product</small>`, cost: 0, sub: 'smelt' },
       { label: `Assembler&hellip; <small>$${COST.assembler}, pick a product</small>`, cost: 0, sub: 'asm', lock: lockNote('gear') },
       opt('Steel mill <small>Turns 2 iron plates into a steel bar</small>', COST.mill, () => { sl.m = mk('mill', 'steel'); }, lockNote('steel')),
-      { label: `More&hellip; <small>Warehouse, market, ${S.order.idx >= PROJ_UNLOCK && spaceAt() < 0 ? 'space center, ' : ''}dig for stone, power</small>`, cost: 0, sub: 'more' } ] };
+      { label: `More&hellip; <small>Warehouse, market, ${S.order.idx >= PROJ_UNLOCK && spaceAt() < 0 ? 'special project, ' : ''}dig for stone, power</small>`, cost: 0, sub: 'more' } ] };
   }
   if (m.type === 'space') {
     const pj = projInit();
-    return { title: `Plot ${si + 1}: space center`, opts: [
+    return { title: `Plot ${si + 1}: special project area`, opts: [
       opt(`${pj.hold ? 'Resume' : 'Pause'} the project <small>Stage ${pj.stage + 1}, ${STAGES[pj.stage].name.toLowerCase()}: ${projCount()}</small>`, 0, () => { pj.hold = !pj.hold; }),
       { label: 'Demolish&hellip;', cost: 0, sub: 'demo' }, pw] };
   }
@@ -818,7 +856,7 @@ function powerOpts(si) {
   const conn = needsPower(m) ? opt('Disconnect from the wire', 0, () => {}, `${cap(pl(m.recipe))} can only be made on power`)
     : crafts(m) ? opt(m.on ? 'Disconnect from the wire <small>Burns coal instead</small>' : `Connect to the wire <small>Runs on power instead of coal: ${Math.round(DRAW_KW[m.type] * LVL[m.level])} kW while working</small>`, 0, () => { m.on = !m.on; }, connectLock(si))
     : isGen(m) ? opt(m.on ? 'Disconnect from the wire' : 'Connect to the wire <small>Feeds the wire</small>', 0, () => { m.on = !m.on; })
-    : takesSpare(m) ? opt(m.on ? 'Disconnect from the wire' : 'Connect to the wire <small>Takes the sun and wind power nothing else needs</small>', 0, () => { m.on = !m.on; })
+    : takesSpare(m) ? opt(m.on ? 'Disconnect from the wire' : 'Connect to the wire <small>' + (m.type === 'space' ? 'For when the project needs power' : 'Takes the sun and wind power nothing else needs') + '</small>', 0, () => { m.on = !m.on; })
     : opt('Connect to the wire', 0, () => {}, m ? `A ${TYPE[m.type]} uses no power` : 'Nothing here to connect');
   return [conn, ...wires];
 }
@@ -855,10 +893,12 @@ function statusOf(si) {
     : ` Burns coal: ${COAL_CRAFTS[m.type] === 1 ? 'one for each' : `one for every ${COAL_CRAFTS[m.type]}`} it makes.`;
   return what + stateHtml(m) + fuel;
 }
+// What the uplink is doing: sending, or stalled for want of power.
+const upNote = () => stalled() ? `<span class="bad">Stalled: it needs ${watts(upNeed())} and there is ${watts(S.proj.have || 0)} to spare.</span>` : `Sending ${bytes(upRate())}/s, which takes ${watts(upNeed())}.`;
 function projNote() {
   const p = projInit(), m = S.slots[spaceAt()].m;
-  return `Stage ${p.stage + 1} of ${STAGES.length}, ${STAGES[p.stage].name.toLowerCase()}, ${STAGES[p.stage].what}: ${projCount()}.${p.hold ? ' <span class="warn">Paused.</span>'
-    : p.stage < BEAM ? '' : m.on ? ` Beaming ${Math.round(beamNow())} kW of spare sun and wind power.` : ' <span class="warn">Not connected to a wire.</span>'}`;
+  return `Stage ${p.stage + 1}, ${STAGES[p.stage].name.toLowerCase()}: ${projCount()}.${p.hold ? ' <span class="warn">Paused.</span>'
+    : p.stage < BEAM ? '' : m.on ? ` ${upNote()}` : ' <span class="warn">Not connected to a wire.</span>'}`;
 }
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function stateHtml(m) {
@@ -1074,8 +1114,8 @@ function beltUse(si) {
   return rows;
 }
 // The power row of the card, for a machine on the wire or a battery: the kW it takes at full speed, then
-// the most the coal plants on its circuit can make + the most the sun and wind there can. The dish has no full
-// speed: it lists the kW it is beaming, and only sun and wind are any use to it. Null for the rest.
+// the most the coal plants on its circuit can make + the most the sun and wind there can. The
+// special project's uplink lists what it needs just now. Null for the rest.
 function powerUse(si) {
   const m = S.slots[si].m, bat = !!m && m.type === 'battery', dish = !!m && m.type === 'space' && beaming();
   if (!bat && !dish && !(crafts(m) && (m.on || needsPower(m)))) return null;
@@ -1089,9 +1129,9 @@ function powerUse(si) {
       else if (g.type === 'wind') free += WIND_KW * LVL[g.level];
     });
   }
-  const kw = dish ? Math.round(beamNow()) : Math.round((bat ? BAT_KW : DRAW_KW[m.type]) * LVL[m.level]);
+  const kw = dish ? Math.round(upNeed()) : Math.round((bat ? BAT_KW : DRAW_KW[m.type]) * LVL[m.level]);
   return { dir: 'in', item: 'power', kw, coal: Math.round(coal), free: Math.round(free),
-    level: m.state === 'nopower' || !(dish ? free : coal + free) ? 'bad' : crafts(m) && m.crafting && m.pf < 0.995 ? 'warn' : 'ink' };
+    level: m.state === 'nopower' || !(coal + free) || (dish && stalled()) ? 'bad' : crafts(m) && m.crafting && m.pf < 0.995 ? 'warn' : 'ink' };
 }
 function beltCount(rows) {
   const max = quotaNow();
@@ -1266,7 +1306,7 @@ function drawSky(w, mid) {
   });
   ctx.restore();
 }
-/* ---------- the space project, drawn in the largest open space near the middle of the map ---------- */
+/* ---------- the special project, drawn in the largest open space near the middle of the map ---------- */
 let siteSpot = { key: '' };
 function siteAt(g, plots) {
   if (siteSpot.key === g.key) return siteSpot;
@@ -1302,12 +1342,12 @@ function drawSite(x, y, r) {
       c.strokeStyle = '#5d9fbe'; seg(-w0, y0, 0, y1); seg(w0, y0, 0, y1);
     }
     if (st >= 2) {                                      // the dish, one panel after another
-      const n = 12, on = st === 2 ? Math.floor(f * n) : n, dy = -0.32, live = beamNow() > 0;
+      const n = 12, on = st === 2 ? Math.floor(f * n) : n, dy = -0.32, live = beamNow() > 0, wide = 0.12 + 0.3 * (st === BEAM ? (p.up || 0) / UP_TIME : 0);
       if (live) {
         const u = c.createLinearGradient(0, dy, 0, -1); u.addColorStop(0, 'rgba(79,209,197,.75)'); u.addColorStop(1, 'rgba(79,209,197,.05)');
-        c.fillStyle = u; c.beginPath(); c.moveTo(-0.07, dy); c.lineTo(-0.3, -1); c.lineTo(0.3, -1); c.lineTo(0.07, dy); c.fill();
+        c.fillStyle = u; c.beginPath(); c.moveTo(-0.07, dy); c.lineTo(-wide, -1); c.lineTo(wide, -1); c.lineTo(0.07, dy); c.fill();
         c.strokeStyle = '#d9fffb'; c.lineWidth = 0.025;
-        for (let i = 0; i < 4; i++) { const k = (t * 0.6 + i / 4) % 1; c.globalAlpha = 1 - k; c.beginPath(); c.ellipse(0, dy - k * (1 + dy), 0.07 + 0.23 * k, 0.03 + 0.05 * k, 0, 0, 7); c.stroke(); }
+        for (let i = 0; i < 4; i++) { const k = (t * 0.6 + i / 4) % 1; c.globalAlpha = 1 - k; c.beginPath(); c.ellipse(0, dy - k * (1 + dy), 0.07 + (wide - 0.07) * k, 0.03 + 0.05 * k, 0, 0, 7); c.stroke(); }
         c.globalAlpha = 1;
       }
       for (let i = 0; i < on; i++) {
@@ -1317,6 +1357,10 @@ function drawSite(x, y, r) {
       if (on === n) { c.strokeStyle = '#f5f7fa'; c.lineWidth = 0.03; c.beginPath(); c.ellipse(0, dy - 0.02, 0.72, 0.07, 0, 0, 7); c.fillStyle = '#93a7b8'; c.fill(); c.stroke(); seg(-0.3, dy, 0, dy - 0.24, 0.3, dy); c.fillStyle = css.haz; c.beginPath(); c.arc(0, dy - 0.24, 0.05, 0, 7); c.fill(); }
     }
   }
+  for (let i = 0, n = Math.min(9, p.worlds || 0); i < n; i++) {      // the worlds sent so far, in an arc overhead
+    const a = Math.PI * (1.5 + (i - (n - 1) / 2) * 0.09), wx = 0.9 * Math.cos(a), wy = 0.1 + Math.sin(a);
+    c.fillStyle = '#3f86c9'; c.beginPath(); c.arc(wx, wy, 0.07, 0, 7); c.fill(); c.fillStyle = '#74d391'; c.beginPath(); c.ellipse(wx - 0.02, wy - 0.01, 0.03, 0.045, 0.5, 0, 7); c.fill();
+  }
   const won = ui.wonT == null ? 99 : t - ui.wonT;        // rings spreading out for a while after the finish
   if (won >= 0 && won < 15) { c.strokeStyle = css.haz; c.lineWidth = 0.04; for (let i = 0; i < 3; i++) { const k = (won / 2.5 + i / 3) % 1; c.globalAlpha = 1 - k; c.beginPath(); c.arc(0, -0.3, k * 2, 0, 7); c.stroke(); } }
   c.restore();
@@ -1324,21 +1368,29 @@ function drawSite(x, y, r) {
 const TAU2 = Math.PI * 2, beamNow = () => { const sl = S.slots[spaceAt()]; return sl && beaming() && sl.m.on ? -(sl.m.kw || 0) : 0; };
 function siteText() {
   const p = S.proj;
-  return [`STAGE ${p.stage + 1}: ${STAGES[p.stage].name.toUpperCase()}`, (p.hold ? 'Paused. ' : '') + projCount() + (p.stage === BEAM && !p.hold ? `, ${Math.round(beamNow())} kW` : '')];
+  return [`STAGE ${p.stage + 1}: ${STAGES[p.stage].name.toUpperCase()}`, (p.hold ? 'Paused. ' : '') + projCount(),
+    p.stage !== BEAM || p.hold ? '' : stalled() ? `Stalled: needs ${watts(upNeed())}, has ${watts(p.have || 0)}` : `${bytes(upRate())}/s, ${watts(upNeed())}`];
 }
-// On the map: the site, its caption, and each delivery on its way over from the space center. Too cramped, only the building's status line tells.
+// On the map: the site, its caption, and each delivery on its way over from the special project area. Too cramped, only the building's status line tells.
 function drawMapSite(g, plots) {
   if (!S.proj) return null;
   const q = siteAt(g, plots); if (q.r < 34) return null;
-  const capH = 40, r = Math.min(q.r - 4, 180), art = Math.max(18, r - capH / 2), y = q.y - capH / 2, [a, b] = siteText();
+  const [a, b, c3] = siteText(), capH = c3 ? 56 : 40, r = Math.min(q.r - 4, 180), art = Math.max(18, r - capH / 2), y = q.y - capH / 2;
+  if (scanning()) {
+    const wp = at(g, S.pos / loopLen()), wx = wp.x - wp.nx * g.LANE, wy = wp.y - wp.ny * g.LANE, dy = y - art * 0.55, k = 0.5 + 0.5 * Math.sin(S.t * 3), R = walkerR(g) * 2.2;
+    ctx.fillStyle = `rgba(79,209,197,${0.12 + 0.12 * k})`; ctx.beginPath(); ctx.moveTo(q.x, dy); const an = Math.atan2(wy - dy, wx - q.x) + Math.PI / 2;
+    ctx.lineTo(wx + R * Math.cos(an), wy + R * Math.sin(an)); ctx.lineTo(wx - R * Math.cos(an), wy - R * Math.sin(an)); ctx.fill();
+    ctx.strokeStyle = '#4fd1c5'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(wx, wy, R * (0.7 + 0.5 * k), 0, 7); ctx.stroke();
+  }
   drawSite(q.x, y, art);
   const from = plots[spaceAt()];
   ui.couriers = ui.couriers.filter(k => S.t >= k.t && S.t - k.t < COURIER);
   if (from) for (const k of ui.couriers) { const u = (S.t - k.t) / COURIER, e = u * u * (3 - 2 * u); drawItem(k.item, from.bx + (q.x - from.bx) * e, from.by + (y + art * 0.5 - from.by) * e, 9); }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.font = `600 14px ${css.body}`; const w = Math.max(ctx.measureText(a).width, ctx.measureText(b).width), top = y + art * 0.93;
+  ctx.font = `600 14px ${css.body}`; const w = Math.max(...[a, b, c3].map(z => ctx.measureText(z).width)), top = y + art * 0.93;
   ctx.fillStyle = css.haz; ctx.fillText(a, q.x, top + 9); ctx.fillStyle = css.ink; ctx.fillText(b, q.x, top + 26);
-  return { x: q.x - Math.max(w / 2, art), y: y - art, w: Math.max(w, 2 * art), h: top + 36 - y + art };
+  if (c3) { ctx.fillStyle = stalled() ? css.bad : css.ink; ctx.fillText(c3, q.x, top + 43); }
+  return { x: q.x - Math.max(w / 2, art), y: y - art, w: Math.max(w, 2 * art), h: top + (c3 ? 53 : 36) - y + art };
 }
 function draw() {
   const dpr = window.devicePixelRatio || 1, g = geom();
@@ -1443,7 +1495,7 @@ function draw() {
 }
 
 /* ---------- walker's-eye view ---------- */
-const SIGN = { mine: 'MINE', smelter: 'SMELTER', assembler: 'ASSEMBLER', mill: 'STEEL MILL', store: 'WAREHOUSE', market: 'MARKET', hq: 'DEPOT', space: 'SPACE CENTER', plant: 'POWER PLANT', solar: 'SOLAR', wind: 'WINDMILL', battery: 'BATTERY' };
+const SIGN = { mine: 'MINE', smelter: 'SMELTER', assembler: 'ASSEMBLER', mill: 'STEEL MILL', store: 'WAREHOUSE', market: 'MARKET', hq: 'DEPOT', space: 'SPECIAL PROJECT', plant: 'POWER PLANT', solar: 'SOLAR', wind: 'WINDMILL', battery: 'BATTERY' };
 function edgeOf(m) {
   if (m.state === 'depleted' || m.state === 'nopower' || (m.state === 'starved' && m.bad >= 30)) return css.bad;
   if (isGen(m)) return !m.on ? css.dim : m.state === 'starved' ? css.warn : m.state === 'working' || m.state === 'charging' ? css.ok : css.dim;
@@ -1474,7 +1526,7 @@ function drawFP() {
   const haze = ctx.createLinearGradient(0, hor - 70, 0, hor + 50);
   haze.addColorStop(0, 'rgba(75,84,92,0)'); haze.addColorStop(0.58, 'rgba(75,84,92,.9)'); haze.addColorStop(1, 'rgba(75,84,92,0)');
   ctx.fillStyle = haze; ctx.fillRect(0, hor - 70, w, 120);
-  if (S.proj) drawSite(cx - side * w * 0.3, hor - h * 0.06, h * 0.15);      // the space project, away across the loop
+  if (S.proj) drawSite(cx - side * w * 0.3, hor - h * 0.06, h * 0.15);      // the special project, away across the loop
   ctx.strokeStyle = css.joint; ctx.lineWidth = 2;
   for (let d = mod(-cam * S.dir, 5) * ZS; d < FAR; d += 5 * ZS) {
     if (d < NEAR) continue;
@@ -1774,7 +1826,7 @@ function drawTech() {
     ...[['plant', 'Coal power plant', `Coal into up to ${PLANT_KW} kW`], ['battery', 'Battery', `Stores ${BAT_KJ} kJ a level`],
       ['solar', 'Solar panel', `Up to ${SOLAR_KW} kW in daylight`], ['wind', 'Windmill', `Up to ${WIND_KW} kW, with the wind`]]
       .map(([t, name, note]) => [name, COST[t], idx >= POWER_UNLOCK[t], note, `After order ${POWER_UNLOCK[t]}`, idx + 1 === POWER_UNLOCK[t]]),
-    ['Space center', COST.space, idx >= PROJ_UNLOCK, 'Builds the dish in the middle', `After order ${PROJ_UNLOCK}`, idx + 1 === PROJ_UNLOCK]];
+    ['Special Project Area', COST.space, idx >= PROJ_UNLOCK, 'For something big', `After order ${PROJ_UNLOCK}`, idx + 1 === PROJ_UNLOCK]];
   const bw5 = (w - 2 * pad - 5 * gap) / 6;
   B.forEach(([name, cost, ok, note, need, next], i) => {
     const x = pad + (i % 6) * (bw5 + gap), y = by + Math.floor(i / 6) * (bh + 8);
@@ -1789,7 +1841,7 @@ function drawTech() {
    the last minute or so. Right: power made and used over the last 20 minutes of walking, by
    source, in the same up-and-down bars as the production charts. */
 const PGEN = [['g:plant', 'Coal plants', '#e0874f'], ['g:solar', 'Solar', '#f4c531'], ['g:wind', 'Wind', '#5ab4e5'], ['g:battery', 'From batteries', '#74d391']];
-const PUSE = [['u:smelter', 'Smelters', '#d9534f'], ['u:mill', 'Steel mills', '#8ecae6'], ['u:assembler', 'Assemblers', '#c9a0f2'], ['u:battery', 'Into batteries', '#4f9a6a'], ['u:hq', 'To the depot', '#b8bec6'], ['u:beam', 'Space beam', '#4fd1c5']];
+const PUSE = [['u:smelter', 'Smelters', '#d9534f'], ['u:mill', 'Steel mills', '#8ecae6'], ['u:assembler', 'Assemblers', '#c9a0f2'], ['u:battery', 'Into batteries', '#4f9a6a'], ['u:hq', 'To the depot', '#b8bec6'], ['u:beam', 'Special project', '#4fd1c5']];
 function drawPower() {
   const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
@@ -2426,5 +2478,5 @@ if (typeof document !== 'undefined') {
   const hot = window.claude && window.claude.hot;
   if (hot && hot.ready) hot.ready(d => boot(fresh ? null : d)); else boot(fresh ? null : hot && hot.data);
 } else {
-  module.exports = { STAGES, PROJ_UNLOCK, spaceAt, goodS, TYPE, K, runLoad, runsAt, connectLock, wireLock, statusLine, ACH, achCheck, achRebase, get player() { return player; }, set player(p) { player = p; }, beltUse, wireRuns, quotaNow, init() { S = newGame(); return S; }, load(d) { S = d; powerMigrate(); return S; }, get S() { return S; }, nets, gridStep, powerOpts, statusOf, todos, bldGroups, bldRow, extend, wireAhead, connectHere, inCap, wouldUse, wouldStarve, mk, price, RECIPES, ITEMS, ORDERS, orderAt, storeCap, ui, advance, choose, menu, todos, advise, sel, SPACING };
+  module.exports = { STAGES, PROJ_UNLOCK, spaceAt, UP_TIME, WORLD_B, upSent, upRate, upNeed, bytes, watts, stalled, nets, goodS, TYPE, K, runLoad, runsAt, connectLock, wireLock, statusLine, ACH, achCheck, achRebase, get player() { return player; }, set player(p) { player = p; }, beltUse, wireRuns, quotaNow, init() { S = newGame(); return S; }, load(d) { S = d; powerMigrate(); return S; }, get S() { return S; }, nets, gridStep, powerOpts, statusOf, todos, bldGroups, bldRow, extend, wireAhead, connectHere, inCap, wouldUse, wouldStarve, mk, price, RECIPES, ITEMS, ORDERS, orderAt, storeCap, ui, advance, choose, menu, todos, advise, sel, SPACING };
 }

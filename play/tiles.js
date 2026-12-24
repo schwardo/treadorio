@@ -84,13 +84,13 @@ globalThis.treadorioTiles = (() => {
       k.rect('#8d2f45', 12, 52, 76, 38); k.poly('#a94059', 12, 52, 2, 40, 16, 40, 26, 52); k.poly('#a94059', 88, 52, 98, 40, 84, 40, 74, 52);
       k.poly('#fff', 44, 58, 56, 58, 56, 70, 66, 70, 50, 85, 34, 70, 44, 70);
     } },
-    space: { ground: '#1b2438', draw(k, v) {                                 // a radar dish under the stars, sending when it works
-      for (const [x, y] of [[12, 16], [30, 34], [88, 12], [92, 46], [10, 58]]) k.disc(PALE, x, y, 2.2);
-      k.rect(EARTH, 0, 84, 100, 16); k.poly(METAL, 42, 56, 58, 56, 70, 86, 30, 86); k.line(INK, 4, 38, 72, 62, 72);
-      k.turned(50, 50, .35, () => {
-        if (v.w) for (let i = 0; i < 3; i++) { const t = saw(v.a * .7 + i / 3); k.c.globalAlpha = 1 - t; k.line('#4fd1c5', 5, -8 - 16 * t, -24 - 24 * t, 0, -28 - 26 * t, 8 + 16 * t, -24 - 24 * t); } k.c.globalAlpha = 1;
-        k.poly('#dde7f2', -36, -12, 36, -12, 24, 8, 8, 15, -8, 15, -24, 8); k.poly('#93a7b8', -36, -12, 36, -12, 30, -5, -30, -5); k.line(PALE, 4, 0, -8, 0, -22); k.disc(HAZ, 0, -22, 5);
-      });
+    space: { ground: '#4a5a4f', draw(k, v) {                                 // something under a sheet behind a barrier: what it is, is a surprise
+      k.rect(EARTH, 0, 70, 100, 30); const b = v.w ? Math.sin(v.a * 9) * 1.5 : 0;
+      k.poly('#93a7b8', 14, 74, 22, 34 + b, 44, 14 + b, 66, 18 + b, 82, 40 + b, 88, 74); k.poly('#7b8fa0', 44, 14 + b, 66, 18 + b, 82, 40 + b, 88, 74, 58, 74);
+      k.c.fillStyle = INK; k.c.font = '900 44px "Arial Black",Arial,sans-serif'; k.c.textAlign = 'center'; k.c.textBaseline = 'middle'; k.c.fillText('?', 51, 48 + b);
+      k.rect(INK, 14, 72, 6, 24); k.rect(INK, 80, 72, 6, 24); k.rect(HAZ, 4, 74, 92, 13);
+      k.within([4, 74, 96, 74, 96, 87, 4, 87], () => { for (let q = 0; q < 6; q++) k.poly(INK, q * 18 + 2, 87, q * 18 + 10, 87, q * 18 + 18, 74, q * 18 + 10, 74); });
+      k.disc(v.w && saw(v.a) < .5 ? HOT : '#8b3a22', 17, 68, 5); k.disc(v.w && saw(v.a) >= .5 ? HOT : '#8b3a22', 83, 68, 5);
     } },
     assembler: { ground: '#27506f', badge: true, draw(k, v) {                // a robot arm over a belt, moving the product
       k.rect(INK, 0, 64, 100, 12); for (let i = -1; i < 5; i++) k.rect(IRON, (i + saw(v.a * .5)) * 24, 66, 12, 4);
