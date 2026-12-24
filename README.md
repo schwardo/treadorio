@@ -51,6 +51,8 @@ Opened straight from disk, `play/index.html` still works and saves to the browse
 
 A save can come from anybody, since a link is all it takes to hand one over, and the game writes parts of a save into the page as HTML. So a save holding text that could be markup (any of `< > & " ' \``, or text over 200 characters) is refused: by the server when it is saved (`plain` in `api/_lib/saves.js`) and by the game whenever it loads one (`goodS` in `play/index.html`). Every text the game itself keeps in a save is a plain name. Keep it that way, or escape it where it is written out.
 
+Saving by code needs no sign-in, so the Vercel project's firewall has a rule, "Rate limit save writes", that allows each address 20 `PUT /api/save` a minute and answers 429 beyond that. The game saves about twice a minute. The rule is kept in Vercel (the project's Firewall page), not in this repository.
+
 The headers in `vercel.json` also forbid inline event handlers (`onclick="..."` in HTML), so the page must not use any. Handlers set from the script are fine.
 
 ## Sign-in settings
