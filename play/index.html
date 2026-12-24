@@ -57,7 +57,7 @@ h2{margin:0 0 2px;font:22px/1.1 var(--display);letter-spacing:.04em;text-wrap:ba
 #todoList .eta{flex:none;width:8.2em;font-variant-numeric:tabular-nums;color:var(--dim)}
 footer{display:flex;flex-wrap:wrap;gap:4px 22px;align-items:center;padding:6px 18px;font-size:15px;color:var(--dim);background:var(--floor)}
 footer kbd,#acct kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joint);border-radius:3px;padding:0 6px}
-#view{margin-left:auto}
+#views{flex-basis:100%;display:flex;flex-wrap:wrap;gap:4px 12px}
 /* The touch bar shows only where the main pointer is a finger; the key hints in the footer then go. */
 #touch{display:none;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 18px;background:var(--floor);border-top:1px solid var(--joint)}
 #touch button{min-width:56px;min-height:52px;padding:0 14px;font:600 20px var(--body);color:var(--ink);background:var(--floor2);border:2px solid var(--joint);border-radius:5px;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
@@ -66,10 +66,10 @@ footer kbd,#acct kbd{font:600 14px var(--body);color:var(--ink);border:1px solid
 #touch small{font-size:15px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em;margin-right:2px}
 #touch .big{min-width:120px;font:24px var(--display);letter-spacing:.06em;color:var(--bad);border-color:var(--bad)}
 #touch .big.go{color:#1d1f21;background:var(--ok);border-color:var(--ok)}
-@media (pointer:coarse){#touch{display:flex}footer>span,footer button kbd,#acct kbd{display:none}footer button{min-height:44px;font-size:17px!important;padding:0 14px!important}}
-#view,#statsBtn,#techBtn,#powerBtn,#moveBtn,#reset{font:15px var(--body);color:var(--dim);background:none;border:1px solid var(--joint);border-radius:3px;padding:2px 10px;cursor:pointer}
+@media (pointer:coarse){#touch{display:flex}footer>span,footer button kbd,#acct kbd,#bldBtn{display:none}footer button{min-height:44px;font-size:17px!important;padding:0 14px!important}}
+#view,#bldBtn,#statsBtn,#techBtn,#powerBtn,#moveBtn,#reset{font:15px var(--body);color:var(--dim);background:none;border:1px solid var(--joint);border-radius:3px;padding:2px 10px;cursor:pointer}
 #reset:hover,#reset:focus-visible{color:var(--ink);border-color:var(--bad);outline:none}
-#view:hover,#view:focus-visible,#statsBtn:hover,#statsBtn:focus-visible,#techBtn:hover,#techBtn:focus-visible,#powerBtn:hover,#powerBtn:focus-visible,#moveBtn:hover,#moveBtn:focus-visible{color:var(--ink);border-color:var(--haz);outline:none}
+#view:hover,#view:focus-visible,#bldBtn:hover,#bldBtn:focus-visible,#statsBtn:hover,#statsBtn:focus-visible,#techBtn:hover,#techBtn:focus-visible,#powerBtn:hover,#powerBtn:focus-visible,#moveBtn:hover,#moveBtn:focus-visible{color:var(--ink);border-color:var(--haz);outline:none}
 [hidden]{display:none!important}
 #move textarea{width:100%;height:74px;font:13px/1.3 ui-monospace,monospace;color:var(--ink);background:var(--floor);border:2px solid var(--joint);border-radius:3px;padding:6px;resize:none}
 #move textarea:focus,#move input:focus{outline:none;border-color:var(--haz)}
@@ -157,13 +157,14 @@ footer kbd,#acct kbd{font:600 14px var(--body);color:var(--ink);border:1px solid
   <span><kbd>1</kbd>&ndash;<kbd>4</kbd> choose <kbd>Esc</kbd> back</span>
   <span><kbd>-</kbd> <kbd>=</kbd> match your treadmill speed</span>
   <span><kbd>[</kbd> <kbd>]</kbd> match its incline</span>
-  <span><kbd>F</kbd> 4&times; desk-test speed</span>
   <span><kbd>L</kbd> wire ahead <kbd>C</kbd> connect here</span>
-  <span><kbd>B</kbd> buildings, then <kbd>&uarr;</kbd> <kbd>&darr;</kbd></span>
+  <div id="views">
   <button id="view" type="button">Switch view <kbd>V</kbd></button>
+  <button id="bldBtn" type="button">Buildings <kbd>B</kbd></button>
   <button id="statsBtn" type="button">Production charts <kbd>P</kbd></button>
   <button id="techBtn" type="button">Tech tree <kbd>T</kbd></button>
   <button id="powerBtn" type="button">Power <kbd>E</kbd></button>
+  </div>
   <button id="moveBtn" type="button">Move factory</button>
   <button id="reset" type="button">New factory</button>
 </footer>
@@ -1875,8 +1876,7 @@ function render() {
   put('sCredits', '$' + S.credits);
   put('sSession', (ui.session / 1609.344).toFixed(2) + ' mi');
   put('sTotal', (S.walked / 1609.344).toFixed(1) + ' mi');
-  const under = isPage() ? S.back || 'top' : S.view;
-  put('view', (isPage() ? (under === 'fp' ? 'Back to the walking view' : 'Back to the overhead map') : under === 'fp' ? 'Show the overhead map' : 'Show the walking view') + ' <kbd>V</kbd>');
+  put('bldBtn', (ui.bld != null ? 'Hide buildings' : 'Buildings') + ' <kbd>B</kbd>');
   put('statsBtn', (S.view === 'stats' ? 'Hide production charts' : 'Production charts') + ' <kbd>P</kbd>');
   put('techBtn', (S.view === 'tech' ? 'Hide tech tree' : 'Tech tree') + ' <kbd>T</kbd>');
   put('powerBtn', (S.view === 'power' ? 'Hide power' : 'Power') + ' <kbd>E</kbd>');
@@ -2289,6 +2289,7 @@ function boot(saved) {
     try { navigator.clipboard.writeText($('moveOut').value).then(() => done(true), () => done(false)); } catch (e) { done(false); }
   });
   $('view').addEventListener('click', () => { toggleView(); $('view').blur(); });
+  $('bldBtn').addEventListener('click', () => { bldToggle(); $('bldBtn').blur(); });
   $('statsBtn').addEventListener('click', () => { togglePage('stats'); $('statsBtn').blur(); });
   $('techBtn').addEventListener('click', () => { togglePage('tech'); $('techBtn').blur(); });
   $('powerBtn').addEventListener('click', () => { togglePage('power'); $('powerBtn').blur(); });
