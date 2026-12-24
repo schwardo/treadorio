@@ -84,13 +84,15 @@ globalThis.treadorioTiles = (() => {
       k.rect('#8d2f45', 12, 52, 76, 38); k.poly('#a94059', 12, 52, 2, 40, 16, 40, 26, 52); k.poly('#a94059', 88, 52, 98, 40, 84, 40, 74, 52);
       k.poly('#fff', 44, 58, 56, 58, 56, 70, 66, 70, 50, 85, 34, 70, 44, 70);
     } },
-    space: { ground: '#4a5a4f', draw(k, v) {                                 // something under a sheet behind a barrier: what it is, is a surprise
-      k.rect(EARTH, 0, 70, 100, 30); const b = v.w ? Math.sin(v.a * 9) * 1.5 : 0;
-      k.poly('#93a7b8', 14, 74, 22, 34 + b, 44, 14 + b, 66, 18 + b, 82, 40 + b, 88, 74); k.poly('#7b8fa0', 44, 14 + b, 66, 18 + b, 82, 40 + b, 88, 74, 58, 74);
-      k.c.fillStyle = INK; k.c.font = '900 44px "Arial Black",Arial,sans-serif'; k.c.textAlign = 'center'; k.c.textBaseline = 'middle'; k.c.fillText('?', 51, 48 + b);
-      k.rect(INK, 14, 72, 6, 24); k.rect(INK, 80, 72, 6, 24); k.rect(HAZ, 4, 74, 92, 13);
-      k.within([4, 74, 96, 74, 96, 87, 4, 87], () => { for (let q = 0; q < 6; q++) k.poly(INK, q * 18 + 2, 87, q * 18 + 10, 87, q * 18 + 18, 74, q * 18 + 10, 74); });
-      k.disc(v.w && saw(v.a) < .5 ? HOT : '#8b3a22', 17, 68, 5); k.disc(v.w && saw(v.a) >= .5 ? HOT : '#8b3a22', 83, 68, 5);
+    space: { ground: '#4a5a4f', draw(k, v) {                                 // a hard hat over a barrier: what is being built is a surprise
+      const b = v.w ? -2.5 * Math.abs(Math.sin(v.a * 4)) : 0, dome = (f, r) => { k.c.fillStyle = f; k.c.beginPath(); k.c.arc(50, 55 + b, r, Math.PI, 0); k.c.fill(); };
+      k.rect(EARTH, 0, 78, 100, 22); k.rect(HAZ, 0, 80, 100, 13);
+      k.within([0, 80, 100, 80, 100, 93, 0, 93], () => { for (let q = 0; q < 7; q++) k.poly(INK, q * 18 - 6, 93, q * 18 + 3, 93, q * 18 + 11, 80, q * 18 + 2, 80); });
+      dome(INK, 37); dome(HAZ, 33);
+      k.c.globalAlpha = .45; k.line('#ffffff', 5, 27, 44 + b, 33, 35 + b); k.c.globalAlpha = 1;
+      k.line('#b98d12', 4, 33, 54 + b, 36, 32 + b); k.line('#b98d12', 4, 67, 54 + b, 64, 32 + b);
+      k.round(INK, 40, 13 + b, 20, 43, 7); k.round('#ffe27a', 43, 16 + b, 14, 38, 5);          // the ridge over the top
+      k.round(INK, 5, 51 + b, 90, 17, 8); k.round(HAZ, 9, 55 + b, 82, 9, 4);                  // the brim
     } },
     assembler: { ground: '#27506f', badge: true, draw(k, v) {                // a robot arm over a belt, moving the product
       k.rect(INK, 0, 64, 100, 12); for (let i = -1; i < 5; i++) k.rect(IRON, (i + saw(v.a * .5)) * 24, 66, 12, 4);

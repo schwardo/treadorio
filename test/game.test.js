@@ -110,7 +110,12 @@ test('the card shows what a machine on the wire or a battery takes, and the most
   assert.deepEqual(power(3), { dir: 'in', item: 'power', kw: 90, coal: 480, free: 160, level: 'ink' });
   assert.deepEqual(beltUse(3).map(r => r.item), ['ore', 'power', 'plate']);
   assert.deepEqual(power(7), { dir: 'in', item: 'power', kw: 375, coal: 480, free: 160, level: 'ink' });
-  for (const i of [4, 5, 6, 0]) assert.equal(power(i), undefined);
+  assert.equal(power(0), undefined);
+  S.slots[4].m.kw = 210; assert.deepEqual(beltUse(4).map(r => [r.dir, r.item]), [['in', 'coal'], ['out', 'power']]);
+  assert.deepEqual(power(4), { dir: 'out', item: 'power', made: 210, peak: 480, level: 'ink' });
+  S.slots[6].m.kw = 41.6; S.slots[5].m.on = false;
+  assert.deepEqual(beltUse(6), [{ dir: 'out', item: 'power', made: 42, peak: 100, level: 'ink' }]);
+  assert.deepEqual(beltUse(5), [{ dir: 'out', item: 'power', made: 0, peak: 60, level: 'warn' }]);
   S.slots[3].w = false;
   assert.equal(power(3).level, 'bad'); assert.equal(power(3).coal + power(3).free, 0);
 });
@@ -160,8 +165,8 @@ test('a special project area, open from order 11, builds the dish in stages scan
   const used = S.slots[4].m.energy; for (let k = 0; k < 50; k++) advance(1); assert.equal(S.slots[4].m.energy, used);      // and a stall uses nothing
   const row = game.beltUse(P).find(q => q.item === 'power'); assert.equal(row.kw, Math.round(kw)); assert.equal(row.coal, 300); assert.equal(row.level, 'bad');
   assert.equal(good(copy(S)), true);
-  // with plenty it finishes, needing 10 MW for the last of it, and begins again
-  S.proj.up = game.UP_TIME; assert.ok(Math.abs(game.upSent() / game.WORLD_B - 1) < 1e-6); assert.equal(Math.round(game.upNeed()), 10000); assert.equal(game.bytes(game.upSent()), '2.1 ZB');
+  // with plenty it finishes, needing 5 MW for the last of it, and begins again
+  S.proj.up = game.UP_TIME; assert.ok(Math.abs(game.upSent() / game.WORLD_B - 1) < 1e-6); assert.equal(Math.round(game.upNeed()), 5000); assert.equal(game.bytes(game.upSent()), '2.1 ZB');
   S.proj.up = game.UP_TIME - 3; S.proj.wait = 0;
   for (let i = 5; i < 12; i++) S.slots[i].m = null;
   const more = n => { for (let i = 4; i < 4 + n; i++) { const m = S.slots[i].m = mk('battery'); m.level = 3; m.store = 9000; S.slots[i].w = true; } };

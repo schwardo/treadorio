@@ -356,7 +356,7 @@ function unlocks() {
    sending so far in this world, worlds, hold: paused, wait: seconds until it looks again, have: kW it found }.
    It outlasts the building, so an area can be demolished and built again elsewhere for nothing. */
 const COURIER = 4, PROJ_UNLOCK = 10;   // open from order 11
-const WORLD_B = 2.1e21, UP_B0 = 1000, UP_TIME = 1200, UP_KW0 = 10, UP_KW1 = 10000, UP_RETRY = 10;
+const WORLD_B = 2.1e21, UP_B0 = 1000, UP_TIME = 1200, UP_KW0 = 10, UP_KW1 = 5000, UP_RETRY = 10;
 const UP_K = (() => { let k = 0.03; for (let i = 0; i < 60; i++) k = Math.log(WORLD_B * k / UP_B0 + 1) / UP_TIME; return k; })();   // the growth a second that sends it all in UP_TIME
 const spaceAt = () => S.slots.findIndex(sl => sl.m && sl.m.type === 'space');
 const projInit = () => S.proj || (S.proj = { stage: 0, got: {}, laps: 0, up: 0, worlds: 0, hold: false });
@@ -1110,6 +1110,7 @@ function beltUse(si) {
     outs.push(m.recipe);
   }
   const rows = beltCount([...[...ins].map(i => ['in', i]), ...outs.map(i => ['out', i])]), pw = powerUse(si);
+  if (isGen(m) && m.type !== 'battery') rows.push({ dir: 'out', item: 'power', made: Math.round(m.on ? m.kw || 0 : 0), peak: Math.round({ plant: PLANT_KW, solar: SOLAR_KW, wind: WIND_KW }[m.type] * LVL[m.level]), level: m.on ? 'ink' : 'warn' });   // making now, of the most it can
   if (pw) rows.splice(ins.size, 0, pw);          // power goes last among what it takes
   return rows;
 }
@@ -1144,7 +1145,7 @@ function cardSize(rows) {
   const nameW = Math.max(...rows.map(r => ctx.measureText(cardName(r)).width)), numW = Math.max(...rows.map(r => ctx.measureText(cardNum(r)).width));
   return { w: 74 + nameW + 14 + numW + 10, h: rows.length * CARD_ROW + 10 };
 }
-const cardNum = r => r.item === 'power' ? `${r.kw} / ${r.coal}+${r.free} kW` : r.max === Infinity ? `${r.n}` : `${r.n} / ${r.max}`;
+const cardNum = r => r.peak ? `${r.made} / ${r.peak} kW` : r.item === 'power' ? `${r.kw} / ${r.coal}+${r.free} kW` : r.max === Infinity ? `${r.n}` : `${r.n} / ${r.max}`;
 // An input the belt has none of is red; an output at the limit, which holds the machine up, is amber.
 // Power is red with none to be had, and amber while a shortage is slowing the machine.
 function drawCard(rows, size, x, y) {
