@@ -21,7 +21,7 @@ The full rules are at [treador.io/rules](https://treador.io/rules/).
 
 On treador.io your factory saves itself to the server.
 
-- **Signed in**, you can keep up to 50 games, each at its own address (`play/?game=ID`) and listed on the landing page. Achievements are kept with the account, and only signed-in players earn them. An account is one provider's sign-in; two providers make two accounts.
+- **Signed in**, you can keep up to 50 games, each at its own address (`play/#ID`) and listed on the landing page. Achievements are kept with the account, and only signed-in players earn them. An account is one provider's sign-in; two providers make two accounts.
 - **Signed out**, it is saved under a private link, which is the page's address. Anyone with the link can open and change that factory.
 - **Signing in while playing** copies that factory into the account as a new game. Opening a factory link while signed in offers a copy. The original is never changed, and achievements are not copied.
 

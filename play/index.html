@@ -67,9 +67,9 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
 #touch .big{min-width:120px;font:24px var(--display);letter-spacing:.06em;color:var(--bad);border-color:var(--bad)}
 #touch .big.go{color:#1d1f21;background:var(--ok);border-color:var(--ok)}
 @media (pointer:coarse){#touch{display:flex}footer>span{display:none}footer button{min-height:44px;font-size:17px!important;padding:0 14px!important}}
-#view,#statsBtn,#techBtn,#powerBtn,#goalsBtn,#moveBtn,#reset{font:15px var(--body);color:var(--dim);background:none;border:1px solid var(--joint);border-radius:3px;padding:2px 10px;cursor:pointer}
+#view,#statsBtn,#techBtn,#powerBtn,#moveBtn,#reset{font:15px var(--body);color:var(--dim);background:none;border:1px solid var(--joint);border-radius:3px;padding:2px 10px;cursor:pointer}
 #reset:hover,#reset:focus-visible{color:var(--ink);border-color:var(--bad);outline:none}
-#view:hover,#view:focus-visible,#statsBtn:hover,#statsBtn:focus-visible,#techBtn:hover,#techBtn:focus-visible,#powerBtn:hover,#powerBtn:focus-visible,#goalsBtn:hover,#goalsBtn:focus-visible,#moveBtn:hover,#moveBtn:focus-visible{color:var(--ink);border-color:var(--haz);outline:none}
+#view:hover,#view:focus-visible,#statsBtn:hover,#statsBtn:focus-visible,#techBtn:hover,#techBtn:focus-visible,#powerBtn:hover,#powerBtn:focus-visible,#moveBtn:hover,#moveBtn:focus-visible{color:var(--ink);border-color:var(--haz);outline:none}
 [hidden]{display:none!important}
 #move textarea{width:100%;height:74px;font:13px/1.3 ui-monospace,monospace;color:var(--ink);background:var(--floor);border:2px solid var(--joint);border-radius:3px;padding:6px;resize:none}
 #move textarea:focus,#move input:focus{outline:none;border-color:var(--haz)}
@@ -78,6 +78,7 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
 #acct{flex:none;display:flex;align-items:baseline;gap:4px 16px;padding-top:3px;font-size:16px}
 #acct a,#acct button{font:16px var(--body);color:var(--haz);background:none;border:0;padding:0;text-decoration:none;cursor:pointer}
 #acct a:hover,#acct button:hover,#acct a:focus-visible,#acct button:focus-visible{text-decoration:underline;outline:none}
+@media (pointer:coarse){#acct a,#acct button{padding:8px 0}}
 #who{max-width:12em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #acct #saved{color:var(--dim)} #acct #saved.bad{color:var(--bad)}
 #ask{position:absolute;z-index:2;top:12px;right:12px;width:min(460px,calc(100% - 24px));padding:14px 16px;background:var(--floor2);border:2px solid var(--haz);border-radius:4px}
@@ -107,7 +108,7 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
   <div class="stat">Incline <b id="sIncline">0%</b></div>
   <div class="stat"><b id="sState" class="stop">STOPPED</b></div>
   </div>
-  <div id="acct" hidden><button id="saved" type="button" role="status"></button><span id="who" hidden></span><a id="signIn" href="/api/auth/login?to=play" hidden>Sign in</a><button id="signOut" type="button" hidden>Sign out</button></div>
+  <div id="acct"><button id="saved" type="button" role="status"></button><button id="goalsBtn" type="button">Achievements</button><span id="who" hidden></span><a id="signIn" href="/api/auth/login?to=play" hidden>Sign in</a><button id="signOut" type="button" hidden>Sign out</button></div>
 </header>
 <main>
   <canvas id="cv" aria-label="The factory loop seen from above"></canvas>
@@ -168,7 +169,6 @@ footer kbd{font:600 14px var(--body);color:var(--ink);border:1px solid var(--joi
   <button id="statsBtn" type="button">Production charts</button>
   <button id="techBtn" type="button">Tech tree</button>
   <button id="powerBtn" type="button">Power</button>
-  <button id="goalsBtn" type="button">Achievements</button>
   <button id="moveBtn" type="button">Move factory</button>
   <button id="reset" type="button">New factory</button>
 </footer>
@@ -1926,9 +1926,9 @@ function render() {
 }
 /* ---------- saving to the server ---------- */
 // Only on the hosted site (treador.io). Signed out, the browser makes up a random save code and the
-// server keeps one factory per code; the code is the whole key, and is in the page's address
-// (play/#CODE). Signed in, the account holds any number of games, each at play/?game=ID, and the
-// achievements. The two are kept apart, in the browser as well: a signed-out factory gets into the
+// server keeps one factory per code; the code is the whole key. Signed in, the account holds any
+// number of games, whose shorter ids open them for that player only, and the achievements. Either
+// way the page's address is play/#CODE or play/#ID, and play/#new starts a game. The two are kept apart, in the browser as well: a signed-out factory gets into the
 // account only as a copy, in a game of its own, so nothing already there is ever replaced. Each save
 // says which earlier save it follows (`prev`); if another browser has saved since, the server
 // refuses and this page says so.
@@ -1951,14 +1951,14 @@ function codeFind(text) {
   return m ? codeClean(m[0]) : codeClean(text);
 }
 // Keep the address bar on the factory's own link, so the page can be bookmarked or shared as it is.
-function cloudLink() { try { history.replaceState(null, '', location.pathname + (player ? cloud.game ? '?game=' + cloud.game : '' : '#' + cloud.code)); } catch (e) {} }
+function cloudLink() { try { history.replaceState(null, '', location.pathname + '#' + (player ? cloud.game : cloud.code)); } catch (e) {} }
 // How saving is going: a word or two at the top right, and the whole of it when that is pressed.
 function cloudSay(text, short, bad) {
   cloud.note = text; $('saved').textContent = short || $('saved').textContent; $('saved').title = text; $('saved').className = bad ? 'bad' : '';
 }
 function tell(text) { ui.msg = text; ui.msgT = Date.now(); }
 function acctShow() {
-  $('acct').hidden = false; $('who').textContent = player ? player.name : ''; $('who').title = player ? 'Signed in with ' + player.provider : '';
+  $('who').textContent = player ? player.name : ''; $('who').title = player ? 'Signed in with ' + player.provider : '';
   $('who').hidden = $('signOut').hidden = !player; $('signIn').hidden = !!player || !cloud.providers.length;
 }
 // A question over the map with two answers. Esc gives the second, which always leaves things as they are.
@@ -2030,7 +2030,7 @@ function gameForget(id) { try { localStorage.removeItem(GAME_KEY + id); } catch 
 function gamesTidy() {
   try { for (const k of Object.keys(localStorage)) if (k.startsWith(GAME_KEY) && k !== GAME_KEY + cloud.game && JSON.parse(localStorage.getItem(k)).synced) localStorage.removeItem(k); } catch (e) {}
 }
-const GAME_ID = /^[a-z0-9]{10}$/, gameAsked = () => new URLSearchParams(location.search).get('game');
+const GAME_ID = /^[a-z0-9]{10}$/, gameAsked = () => location.hash.slice(1);
 // Leave for the landing page, where the games are listed; why is something for it to explain.
 function home(why) { cloud.ready = false; cloud.game = null; location.replace('../' + (why ? '?why=' + why : '')); }
 // Start a game of its own in the account. It is saved there once there is some walking in it.
@@ -2119,7 +2119,14 @@ async function cloudUse(code) {
 async function cloudInit() {
   if (!ONLINE) return;
   const why = new URLSearchParams(location.search).get('signin');   // read first: the address is tidied below
-  $('moveBtn').hidden = true;
+  $('moveBtn').hidden = $('reset').hidden = true;
+  // The logo leads to the landing page and its other games: finish saving this one on the way, within reason.
+  document.querySelector('.brand').addEventListener('click', async e => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault(); ui.paused = true; save();
+    await Promise.race([cloudPush(), new Promise(f => setTimeout(f, 3000))]);
+    location.href = '../';
+  });
   $('signOut').addEventListener('click', signOut);
   $('saved').addEventListener('click', () => { $('saved').blur(); if (cloud.stale != null) askStale(); else tell(cloud.note); });
   $('signIn').addEventListener('click', async e => {
@@ -2128,14 +2135,16 @@ async function cloudInit() {
     location.href = $('signIn').href;
   });
   let me = null; try { const r = await fetch('/api/auth/me', { cache: 'no-store' }); if (r.ok) me = await r.json(); } catch (e) {}
+  let opened = null;   // who the page opened as
   if (me) {
     cloud.providers = me.providers;
-    const was = player;
+    const was = player; opened = was;
     if ((me.player && me.player.id) !== (was && was.id)) {
       swap(playerSet(me.player));
     }
   }
-  if (me && !player && gameAsked()) { home('needed'); return; }
+  if (me && !player && GAME_ID.test(gameAsked())) { home('needed'); return; }
+  if (me && !player && opened && gameAsked() === 'new') { location.reload(); return; }   // signed out since: start again as a signed-out page
   acctShow();
   if (player) await playerStart(); else { try { sessionStorage.removeItem(BRING); } catch (e) {} await guestStart(); }
   if (why) {
@@ -2145,7 +2154,7 @@ async function cloudInit() {
   cloud.ready = true;
   window.addEventListener('hashchange', () => {
     const c = codeFind(location.hash);
-    if (player) { if (c) { save(); cloudPush().then(() => { location.replace(location.pathname + '#' + c); }); } }
+    if (player || GAME_ID.test(gameAsked())) { if (gameAsked() !== cloud.game) { save(); cloudPush().then(() => location.reload()); } }
     else if (c && c !== cloud.code) cloudUse(c).then(cloudLink); else cloudLink();
   });
   cloudPush();
@@ -2289,21 +2298,11 @@ function boot(saved) {
   $('techBtn').addEventListener('click', () => { togglePage('tech'); $('techBtn').blur(); });
   $('powerBtn').addEventListener('click', () => { togglePage('power'); $('powerBtn').blur(); });
   $('goalsBtn').addEventListener('click', () => { togglePage('goals'); $('goalsBtn').blur(); });
-  // On the site this starts another game and leaves this one saved; elsewhere there is only the one to wipe.
-  // Signed out, this browser forgets the old game's link, so it asks for a second press.
-  const RESET = ONLINE ? 'New game' : 'New factory'; $('reset').textContent = RESET;
-  $('reset').addEventListener('click', async () => {
+  // Only for a copy of the page away from the site, which has no landing page to start a new game from.
+  $('reset').addEventListener('click', () => {
+    if (Date.now() - ui.armed < 4000) { swap(newGame()); ui.armed = 0; save(); $('reset').textContent = 'New factory'; }
+    else { ui.armed = Date.now(); $('reset').textContent = 'Click again to wipe this factory'; setTimeout(() => { $('reset').textContent = 'New factory'; }, 4000); }
     $('reset').blur();
-    if (!player && Date.now() - ui.armed >= 4000) {
-      ui.armed = Date.now(); $('reset').textContent = ONLINE ? 'Click again to leave this game for a new one' : 'Click again to wipe this factory';
-      if (ONLINE) tell('This game stays saved under the link in the address bar. Copy it first if you want to come back.');
-      setTimeout(() => { $('reset').textContent = RESET; }, 4000); return;
-    }
-    ui.armed = 0; ui.paused = true;
-    if (!ONLINE) { swap(newGame()); save(); $('reset').textContent = RESET; return; }
-    save(); await cloudPush();
-    if (player) location.href = location.pathname + '?game=new';
-    else { history.replaceState(null, '', '#new'); location.reload(); }
   });
   if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => S);
   setInterval(() => { if (!ui.paused) save(); }, 10000);
@@ -2334,7 +2333,7 @@ function boot(saved) {
 if (typeof document !== 'undefined') {
   // play/#new (the landing page's Play button, when this browser already has a factory) starts a
   // fresh factory under a fresh save code. The old one stays on the server under its own link.
-  player = playerHint(); if (player && GAME_ID.test(gameAsked() || '')) cloud.game = gameAsked();
+  player = playerHint(); if (player && GAME_ID.test(gameAsked())) cloud.game = gameAsked();
   const fresh = location.hash === '#new' && !player;
   if (fresh) {
     for (const k of [SAVE_KEY, CODE_KEY, SYNC_KEY]) try { localStorage.removeItem(k); } catch (e) {}

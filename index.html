@@ -28,7 +28,7 @@
   <section id="games" hidden>
     <h2>Your games</h2>
     <ul id="list"></ul>
-    <p id="copy" hidden><a href="play/?game=copy">Copy in the game from before you signed in</a></p>
+    <p id="copy" hidden><a href="play/#copy">Copy in the game from before you signed in</a></p>
   </section>
   <dialog id="sure">
     <h2>Delete this game?</h2>
@@ -39,24 +39,23 @@
 <script src="site.js" data-page="home"></script>
 <script>
 // Signed in: New Game and the account's games. Signed out: New Game, and Continue for the game this
-// browser last had. Every one of them has an address of its own: play/?game=ID in an account,
-// play/#CODE without one.
+// browser last had. Every game has an address of its own, play/#ID.
 const $ = id => document.getElementById(id), saved = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 function news(text) { $('news').textContent = text; $('news').hidden = !text; }
 function guest() {
   const code = saved('treadorio-code'), has = !!saved('treadline-v1');
-  $('new').href = 'play/#new'; $('games').hidden = true;
+  $('games').hidden = true;
   $('cont').hidden = $('note').hidden = !has; $('cont').href = 'play/' + (code ? '#' + code : '');
 }
 const about = g => `Order ${g.order}, ${(g.walked / 1609.344).toFixed(1)} mi walked, ${g.plots} plots`;
 async function account(p) {
-  $('new').href = 'play/?game=new'; $('cont').hidden = $('note').hidden = true;
+  $('cont').hidden = $('note').hidden = true;
   let r = null; try { r = await fetch('/api/games', { cache: 'no-store' }); } catch (e) {}
   if (!r || !r.ok) { news('Your games could not be loaded. Reload the page to try again.'); return; }
   const { games } = await r.json(), ul = $('list'); ul.textContent = '';
   for (const g of games) {
     const li = document.createElement('li'), a = document.createElement('a'), x = document.createElement('button'), when = document.createElement('small');
-    a.href = 'play/?game=' + g.id; a.textContent = about(g);
+    a.href = 'play/#' + g.id; a.textContent = about(g);
     when.textContent = 'Saved ' + new Date(g.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }); a.append(when);
     x.type = 'button'; x.textContent = '\u00d7'; x.title = 'Delete this game'; x.setAttribute('aria-label', 'Delete: ' + about(g));
     x.addEventListener('click', () => remove(p, g)); li.append(a, x); ul.append(li);
