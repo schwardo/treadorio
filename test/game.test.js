@@ -32,7 +32,7 @@ for (const seed of [1, 2, 3]) test('any factory the game can get to is a good sa
   let x = seed * 7919; const rnd = n => (x = (x * 48271) % 2147483647) % n;
   const game = init(), made = { smelter: 'plate', assembler: 'gear', mill: 'steel', store: 'gear', market: 'wire' };
   game.credits = 1e7; game.order = orderAt(12); game.unl = { store: true, market: true }; game.incline = 5; game.mph = 6;
-  check.TYPES.forEach((type, i) => { if (type !== 'hq') game.slots[i + 1].m = mk(type, made[type]); if (type === 'mine') game.slots[i + 1].terrain = 'ore'; });   // one of everything to begin with
+  check.TYPES.filter(type => type !== 'hq').forEach((type, i) => { game.slots[i + 1].m = mk(type, made[type]); if (type === 'mine') game.slots[i + 1].terrain = 'ore'; });   // one of everything to begin with
   for (let i = 0; i < 700; i++) {
     for (let j = 0; j < 3; j++) { const k = rnd(4), o = menu().opts[k]; if (o && !(o.sub === 'demo' && rnd(6))) choose(k); }
     if (!rnd(9)) wireAhead(); if (!rnd(9)) connectHere(); if (!rnd(40)) game.dir = -game.dir;
@@ -122,29 +122,35 @@ test('the loop extends to 52 plots and no further, and that is a good save', () 
   assert.equal(game.ACH.find(a => a.id === 'loop').need, 52);
 });
 
-test('the space project goes through its stages at the depot, and then beams spare power for ever', () => {
-  const game = loadGame(), { init, orderAt, mk, menu, choose, advance, ui, STAGES } = game, S = init();
-  S.credits = 1e5; S.pos = 0; ui.sub = null;
-  assert.ok(!menu().opts.some(o => /space project/.test(o.label)));       // not open yet
-  S.order = orderAt(game.PROJ_UNLOCK); S.order.item = 'gear'; S.order.need = 1e6;
-  const i = menu().opts.findIndex(o => /space project/.test(o.label)), was = S.credits;
-  choose(i); assert.equal(was - S.credits, 5000);
-  const feed = X => { S.belt[0] = X; S.belt[S.belt.length - 1] = X; for (let k = 0; k < 6; k++) advance(0.1); };
-  S.belt.fill('drill'); for (let k = 0; k < 30; k++) advance(0.1);
-  assert.ok(S.proj.got.drill > 0); choose(i); assert.equal(S.proj.hold, true);          // paused, it takes nothing
-  const got = S.proj.got.drill; for (let k = 0; k < 30; k++) advance(0.1); assert.equal(S.proj.got.drill, got); choose(i);
+test('a space center, open from order 11, builds the dish in stages and then beams spare power for ever', () => {
+  const game = loadGame(), { init, orderAt, mk, menu, choose, advance, ui, STAGES } = game, S = init(), P = 3;
+  const find = re => { for (let pg = 0; pg < 3; pg++) { ui.pg = pg; const i = menu().opts.findIndex(o => o && re.test(o.label)); if (i >= 0) return i; } return -1; };
+  const at = (p, sub = null) => { S.pos = p * game.SPACING; ui.sub = sub; ui.pg = 0; };
+  S.credits = 1e5; at(P, 'more'); S.order = orderAt(9); assert.equal(find(/Space center/), -1);
+  S.order = orderAt(10); at(0); assert.equal(find(/project|Space/i), -1); assert.equal(menu().opts.length, 4);      // nothing at the depot
+  at(P, 'more'); const was = S.credits; choose(find(/Space center/));
+  assert.equal(was - S.credits, 5000); assert.equal(S.slots[P].m.type, 'space');
+  at(4, 'more'); assert.equal(find(/Space center/), -1);                                  // only one
+  S.order.item = 'gear'; S.order.need = 1e6; at(P);
+  S.belt.fill('drill'); for (let k = 0; k < 30; k++) advance(0.1); at(P);
+  assert.ok(S.proj.got.drill > 0); choose(0); assert.equal(S.proj.hold, true);           // paused, it takes nothing
+  const got = S.proj.got.drill; for (let k = 0; k < 30; k++) advance(0.1); assert.equal(S.proj.got.drill, got); at(P); choose(0);
+  const cash = S.credits; at(P, 'demo'); choose(0); assert.equal(S.slots[P].m, null); assert.equal(S.credits, cash);
+  S.belt.fill('drill'); for (let k = 0; k < 30; k++) advance(0.1); assert.equal(S.proj.got.drill, got);      // no building, nothing taken
+  S.belt.fill(null); at(P, 'more'); choose(find(/Space center/)); assert.equal(S.credits, cash); assert.equal(S.slots[P].m.type, 'space');
   STAGES.slice(0, 3).forEach((st, n) => {
     assert.equal(S.proj.stage, n);
-    for (const X of Object.keys(st.need)) for (let k = 0; k < 400 && S.proj.stage === n && (S.proj.got[X] || 0) < st.need[X]; k++) { S.belt.fill(null); feed(X); }
+    for (const X of Object.keys(st.need)) for (let k = 0; k < 400 && S.proj.stage === n && (S.proj.got[X] || 0) < st.need[X]; k++) { S.belt.fill(null); S.belt[P * 4 - 1] = X; for (let q = 0; q < 6; q++) advance(0.1); }
     assert.equal(good(copy(S)), true);
   });
   assert.equal(S.proj.stage, 3); S.belt.fill(null);
   for (let k = 0; k < 50; k++) advance(0.1); assert.equal(S.proj.sent, 0);              // no wire yet
-  S.slots[11].m = mk('plant'); S.slots[11].m.energy = 1000; S.slots[11].w = true; S.slots[0].m.on = true;
-  advance(1); assert.equal(S.proj.sent, 0); assert.equal(S.slots[11].m.energy, 1000);   // coal is not burned for it
-  S.slots[11].m = mk('wind');
+  S.slots[4].m = mk('plant'); S.slots[4].m.energy = 1000; S.slots[P].w = true; S.slots[P].m.on = true;
+  advance(1); assert.equal(S.proj.sent, 0); assert.equal(S.slots[4].m.energy, 1000);    // coal is not burned for it
+  S.slots[4].m = mk('wind');
   for (let k = 0; k < 600; k++) advance(1);
   assert.ok(S.proj.sent > 10000); assert.ok(Math.abs(S.proj.sent - S.exported) < 1e-6); assert.equal(good(copy(S)), true);
+  const row = game.beltUse(P).find(q => q.item === 'power'); assert.ok(row.kw > 0 && row.kw <= 100); assert.equal(row.free, 100); assert.equal(row.coal, 0);
   assert.ok(game.ACH.find(a => a.id === 'space').have() > 1);
   const sent = S.proj.sent; for (let k = 0; k < 600; k++) advance(1);
   assert.ok(S.proj.sent > sent + 10000); assert.equal(S.proj.stage, 3);                   // it goes on for ever

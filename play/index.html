@@ -28,6 +28,7 @@ header{display:flex;align-items:flex-start;gap:4px 20px;padding:8px 18px;backgro
 .brand{font:26px/1 var(--display);letter-spacing:.06em;color:var(--haz);text-decoration:none}
 .stat{display:flex;align-items:baseline;gap:8px;color:var(--dim);font-size:16px;text-transform:uppercase;letter-spacing:.06em}
 .stat b{font:24px/1 var(--display);color:var(--ink);letter-spacing:.02em;font-variant-numeric:tabular-nums;text-transform:none}
+#sState{min-width:4.7em}   /* the same width walking or stopped, so the header never wraps on a start or stop */
 .stat b.walk{color:var(--ok)} .stat b.stop{color:var(--bad)}
 main{flex:1 1 0;position:relative;min-height:200px}
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block}

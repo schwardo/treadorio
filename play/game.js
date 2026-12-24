@@ -15,12 +15,12 @@ if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D
 /* ---------- rules ---------- */
 const SPACING = 20, K = 4, BELT_DT = 0.5, OUTCAP = 4, MAXSLOTS = 52, SAVE_KEY = 'treadline-v1'; // storage keys and the export marker keep the game's first name (Treadline) so existing saves still load
 const MINE_TIME = 6, LVL = [0, 1, 1.6, 2.5], UPMULT = [0, 0, 1.5, 3];
-const COST = { mine: 40, smelter: 50, assembler: 80, mill: 120, store: 60, market: 100, plant: 150, solar: 120, wind: 160, battery: 120 };
+const COST = { mine: 40, smelter: 50, assembler: 80, mill: 120, store: 60, market: 100, space: 5000, plant: 150, solar: 120, wind: 160, battery: 120 };
 // Prospecting deeper adds a flat amount, and each go at the same plot costs about 1.6 times the last ($5 steps):
 // $50, 80, 130, 205, 330...
 const PROSPECT = 80, prospectCost = n => Math.round(50 * Math.pow(1.6, n) / 5) * 5;
 const DIG_COST = 80, DIG_STONE = 100;   // turning an empty plot into a stone deposit
-const TYPE = { mine: 'mine', smelter: 'smelter', assembler: 'assembler', mill: 'steel mill', store: 'warehouse', market: 'market', hq: 'depot',
+const TYPE = { mine: 'mine', smelter: 'smelter', assembler: 'assembler', mill: 'steel mill', store: 'warehouse', market: 'market', hq: 'depot', space: 'space center',
   plant: 'coal power plant', solar: 'solar panel', wind: 'windmill', battery: 'battery' };
 const plural = (t, n) => n === 1 ? TYPE[t] : t === 'battery' ? 'batteries' : TYPE[t] + 's';
 const STORE_PER_LEVEL = 20, storeCap = m => STORE_PER_LEVEL * m.level;
@@ -110,6 +110,7 @@ let S = null;
    A coal through a plant runs about four smelter crafts, against one when a smelter burns it. */
 const POWER = ['plant', 'solar', 'wind', 'battery'];
 const isGen = m => !!m && POWER.includes(m.type);
+const takesSpare = m => !!m && (m.type === 'hq' || m.type === 'space');      // on a wire, they take the sun and wind power left over
 const crafts = m => !!m && (m.type === 'smelter' || m.type === 'assembler' || m.type === 'mill');
 const needsPower = m => crafts(m) && !!RECIPES[m.recipe] && !!RECIPES[m.recipe].power;   // a recipe that can only be made on power
 const burnsCoal = m => crafts(m) && !m.on && !needsPower(m);
@@ -124,7 +125,7 @@ const sunNow = t => Math.max(0, Math.sin(2 * Math.PI * t / DAY));
 const windNow = t => Math.max(0, Math.min(1, 0.55 + 0.3 * Math.sin(t / 23) + 0.25 * Math.sin(t / 61 + 2)));
 // How many of an item a building keeps on hand, taking it off the belt until it has that many.
 function inCap(m, it) {
-  if (!m || passive(m) || m.type === 'hq' || m.type === 'mine') return 0;
+  if (!m || passive(m) || takesSpare(m) || m.type === 'mine') return 0;
   if (it === 'coal' && m.type === 'plant') return 4;
   const r = RECIPES[m.recipe], want = r && r.in[it] ? r.in[it] * 2 : 0;
   return it === 'coal' && burnsCoal(m) ? want + 2 : want;     // fuel on top of any coal the recipe uses
@@ -211,12 +212,13 @@ function gridStep(dt) {
   const net = nets(), sun = sunNow(S.t), wind = windNow(S.t), pst = pstats(), add = (k, v) => { if (v > 0) pst.cur[k] = (pst.cur[k] || 0) + v * dt; };
   const groups = new Map();
   S.slots.forEach((sl, si) => {
-    const m = sl.m; if (!m || !(crafts(m) || isGen(m) || m.type === 'hq')) return;
+    const m = sl.m; if (!m || !(crafts(m) || isGen(m) || takesSpare(m))) return;
     m.kw = 0;
     if (!m.on) { if (isGen(m)) { m.state = 'off'; m.bad = 0; } return; }
-    if (!groups.has(net[si])) groups.set(net[si], { use: [], gen: [], plants: [], bats: [], hq: null });
+    if (!groups.has(net[si])) groups.set(net[si], { use: [], gen: [], plants: [], bats: [], hq: null, space: null });
     const gp = groups.get(net[si]);
     if (m.type === 'hq') gp.hq = m;
+    else if (m.type === 'space') { if (beaming()) gp.space = m; }
     else if (crafts(m)) gp.use.push(m);
     else if (m.type === 'solar') gp.gen.push([m, SOLAR_KW * LVL[m.level] * sun]);
     else if (m.type === 'wind') gp.gen.push([m, WIND_KW * LVL[m.level] * wind]);
@@ -238,11 +240,9 @@ function gridStep(dt) {
     const charge = Math.min(Bin, R - fromR + P - fromP), chargeR = Math.min(charge, R - fromR), chargeP = charge - chargeR;
     gp.use.forEach((m, k) => { m.pf = frac; m.kw = -want[k] * frac; add('u:' + m.type, want[k] * frac); });
     // a connected depot takes the sun and wind left over after that; coal is never burned for it
-    const exp = gp.hq ? R - fromR - chargeR : 0;
-    if (gp.hq) {
-      gp.hq.kw = -exp; S.exported = (S.exported || 0) + exp * dt;
-      if (beaming()) { projBeam(exp * dt); add('u:beam', exp); } else add('u:hq', exp);      // the space project beams whatever arrives
-    }
+    // (the space center first, once it is beaming; either way it counts as spare power put to use)
+    const to = gp.space || gp.hq, exp = to ? R - fromR - chargeR : 0;
+    if (to) { to.kw = -exp; S.exported = (S.exported || 0) + exp * dt; add(gp.space ? 'u:beam' : 'u:hq', exp); if (gp.space) projBeam(exp * dt); }
     const rUsed = R ? (fromR + chargeR + exp) / R : 0;
     for (const [m, kw] of gp.gen) { m.kw = kw * rUsed; m.cap = kw; m.state = m.kw > 0.5 ? 'working' : 'idle'; m.bad = 0; add('g:' + m.type, m.kw); }
     const pOut = fromP + chargeP;
@@ -261,7 +261,7 @@ function gridStep(dt) {
       add('g:battery', out); add('u:battery', inn);
     });
   }
-  for (const sl of S.slots) { const m = sl.m; if (m && (crafts(m) || isGen(m) || m.type === 'hq')) m.kwA = (m.kwA || 0) + ((m.kw || 0) - (m.kwA || 0)) * Math.min(1, dt / 30); }
+  for (const sl of S.slots) { const m = sl.m; if (m && (crafts(m) || isGen(m) || takesSpare(m))) m.kwA = (m.kwA || 0) + ((m.kw || 0) - (m.kwA || 0)) * Math.min(1, dt / 30); }
   pst.acc += dt;
   if (pst.acc >= BUCKET) { pst.acc -= BUCKET; pst.hist.push(pst.cur); if (pst.hist.length > KEEP) pst.hist.shift(); pst.cur = {}; }
 }
@@ -303,11 +303,11 @@ function wireAhead() {
 }
 function connectHere() {
   const m = S.slots[sel()].m;
-  if (!crafts(m) && !isGen(m) && !(m && m.type === 'hq')) { flash(m ? `A ${TYPE[m.type]} uses no power.` : 'Nothing here to connect.'); return; }
+  if (!crafts(m) && !isGen(m) && !takesSpare(m)) { flash(m ? `A ${TYPE[m.type]} uses no power.` : 'Nothing here to connect.'); return; }
   if (needsPower(m) && m.on) { flash(`${cap(pl(m.recipe))} can only be made on power, so this ${TYPE[m.type]} stays on the wire.`); return; }
   if (crafts(m) && connectLock(sel())) { flash(connectLock(sel()) + '.'); return; }
   m.on = !m.on;
-  flash(m.type === 'hq' ? (m.on ? 'Connected. The depot takes spare sun and wind power from its wire.' : 'Disconnected. The depot takes no more power.') : crafts(m) ? (m.on ? `Connected. This ${TYPE[m.type]} now runs on power, not coal.` : `Disconnected. This ${TYPE[m.type]} burns coal again.`)
+  flash(takesSpare(m) ? (m.on ? `Connected. The ${TYPE[m.type]} takes spare sun and wind power from its wire${m.type === 'space' && !beaming() ? ', once the dish is built' : ''}.` : `Disconnected. The ${TYPE[m.type]} takes no more power.`) : crafts(m) ? (m.on ? `Connected. This ${TYPE[m.type]} now runs on power, not coal.` : `Disconnected. This ${TYPE[m.type]} burns coal again.`)
     : m.on ? `Connected. This ${TYPE[m.type]} feeds the wire.` : `Disconnected. This ${TYPE[m.type]} no longer feeds the wire.`);
   save();
 }
@@ -341,12 +341,15 @@ function unlocks() {
 }
 
 /* ---------- the space project ----------
-   The end of the game: a radar dish in the middle of the loop, built from the depot in four stages.
-   The first three take items off the belt (after the order has had its pick) and pay nothing. The last
-   never ends: it beams data into space with all the sun and wind power the depot's wire has spare, and
+   The end of the game: a radar dish in the middle of the loop, built by one building, the space
+   center, in four stages. The first three take items off the belt at its plot and pay nothing. The last
+   never ends: it beams data into space with all the sun and wind power its wire has spare, and
    counts the petabytes. (Not coal, which it would burn until the deposits ran out.) S.proj: { stage,
-   got: item -> how many this stage, sent: kJ beamed, hold: paused }. */
-const PROJ_COST = 5000, PROJ_UNLOCK = ORDERS.length, PB_KJ = 1000;   // one petabyte per MJ
+   got: item -> how many this stage, sent: kJ beamed, hold: paused }. It outlasts the building, so a space center can be
+   demolished and built again elsewhere for nothing. */
+const COURIER = 4, PROJ_UNLOCK = 10, PB_KJ = 1000;   // open from order 11; one petabyte per MJ
+const spaceAt = () => S.slots.findIndex(sl => sl.m && sl.m.type === 'space');
+const projInit = () => S.proj || (S.proj = { stage: 0, got: {}, sent: 0, hold: false });
 const STAGES = [
   { name: 'Excavation', what: 'levels the ground', need: { drill: 10 } },
   { name: 'Construction', what: 'puts up the scaffolding', need: { steel: 40, brick: 80 } },
@@ -354,7 +357,7 @@ const STAGES = [
   { name: 'Microwave energy', what: 'beams data into space', need: {} },
 ];
 const BEAM = STAGES.length - 1, petabytes = () => S.proj ? S.proj.sent / PB_KJ : 0, pbText = () => { const v = petabytes(); return (v < 100 ? (Math.floor(v * 10) / 10).toFixed(1) : Math.floor(v).toLocaleString('en-US')) + ' PB'; };
-const projLeft = X => { const p = S.proj; return !p || p.hold || p.stage >= BEAM ? 0 : Math.max(0, (STAGES[p.stage].need[X] || 0) - (p.got[X] || 0)); };
+const projLeft = X => { const p = S.proj; return !p || p.hold || p.stage >= BEAM || spaceAt() < 0 ? 0 : Math.max(0, (STAGES[p.stage].need[X] || 0) - (p.got[X] || 0)); };
 const beaming = () => !!S.proj && S.proj.stage === BEAM && !S.proj.hold;
 // How far along the present stage is, 0 to 1.
 function projPart() {
@@ -371,7 +374,7 @@ function projTake(X) {
   if (!SIM) { ui.couriers.push({ item: X, t: S.t }); if (ui.couriers.length > 40) ui.couriers.shift(); }
   if (Object.keys(STAGES[p.stage].need).some(k => projLeft(k) > 0)) return;
   p.stage++; p.got = {};
-  flash(`Space project: ${STAGES[p.stage - 1].name.toLowerCase()} is done. Stage ${p.stage + 1}, ${STAGES[p.stage].name.toLowerCase()}, ${p.stage === BEAM ? 'takes spare sun and wind power: connect the depot to a wire' : 'takes ' + Object.keys(STAGES[p.stage].need).map(pl).join(' and ')}.`);
+  flash(`Space project: ${STAGES[p.stage - 1].name.toLowerCase()} is done. Stage ${p.stage + 1}, ${STAGES[p.stage].name.toLowerCase()}, ${p.stage === BEAM ? 'takes spare sun and wind power: connect the space center to a wire' : 'takes ' + Object.keys(STAGES[p.stage].need).map(pl).join(' and ')}.`);
 }
 function projBeam(kj) {
   const p = S.proj, first = p.sent < PB_KJ; p.sent += kj;
@@ -438,7 +441,7 @@ function deliver() {
     S.credits += o.reward;
     flash(`Order ${o.idx + 1} filled: ${o.need} ${pl(o.item)}. Bonus $${o.reward}.`);
     S.order = orderAt(o.idx + 1);
-    if (S.order.idx === PROJ_UNLOCK) flash('The space project is open. Start it at the depot.');
+    if (S.order.idx === PROJ_UNLOCK) flash('Space centers are unlocked. Build one on an empty plot, under More, to start the last big project.');
   }
 }
 const BUCKET = 30, KEEP = 40, QMIN = -2, QMAX = 4, JAM_SHOWN = 60;   // a jam stays on the fix list for 60 s of walking after the last scrapped item
@@ -482,13 +485,16 @@ function beltStep() {
       for (const b of L) {
         const it = b[c];
         if (it && it === S.order.item) { b[c] = null; full--; cnt[it]--; tally('used', it); deliver(); }
-        else if (it && projLeft(it) > 0) { b[c] = null; full--; cnt[it]--; tally('used', it); projTake(it); }
         else if (it && full >= cells * 0.9 && !SIM) {
           b[c] = null; full--; cnt[it]--; tally('used', it); if (!S.scrapped) flash('The belt is jammed. The depot is scrapping the overflow.');
           S.scrapped = (S.scrapped || 0) + 1; if (!S.scrapBy) S.scrapBy = {}; S.scrapBy[it] = (S.scrapBy[it] || 0) + 1;
           S.scrapRun = S.scrapT != null && S.t - S.scrapT < JAM_SHOWN ? S.scrapRun + 1 : 1; S.scrapT = S.t;   // feeds the "Next fixes" list
         }
       }
+      continue;
+    }
+    if (m.type === 'space') {
+      for (const b of L) { const it = b[c]; if (it && projLeft(it) > 0) { b[c] = null; full--; cnt[it]--; tally('used', it); m.prog = 1; projTake(it); } }
       continue;
     }
     if (passive(m)) continue;
@@ -572,6 +578,7 @@ function tickMachine(sl, dt) {
   const m = sl.m; if (!m || m.type === 'hq') return;
   if (m.type === 'store') { m.state = m.stock >= storeCap(m) ? 'full' : 'idle'; return; }
   if (m.type === 'market') { m.prog = Math.min(1, m.prog + dt * LVL[m.level] / MARKET_TIME); m.state = m.prog < 1 ? 'working' : 'idle'; return; }
+  if (m.type === 'space') { projInit(); m.prog = Math.max(0, m.prog - dt / COURIER); m.state = m.prog > 0 || (beaming() && m.on && m.kw < -0.5) ? 'working' : 'idle'; return; }
   if (isGen(m)) return;                 // power buildings are run by gridStep
   const sp = LVL[m.level];
   if (m.type === 'mine') {
@@ -709,9 +716,9 @@ function overRun(si) {
 function menu() {
   const si = sel(), sl = S.slots[si], m = sl.m;
   if (ui.sub === 'demo' && m && m.type !== 'hq') {
-    const refund = Math.round(COST[m.type] / 2);
+    const space = m.type === 'space', refund = space ? 0 : Math.round(COST[m.type] / 2);
     return { title: `Demolish this ${TYPE[m.type]}?`, opts: [
-      opt(`Yes, demolish it <small>Refund $${refund}${isGen(m) && overRun(si) ? `. The wires either side join into a stretch with over ${RUN_MAX} machines, which carries no power` : ''}</small>`, 0, () => { S.credits += refund; sl.m = null; }),
+      opt(`Yes, demolish it <small>${space ? 'No refund, but the project keeps its progress and building it again is free' : `Refund $${refund}`}${isGen(m) && overRun(si) ? `. The wires either side join into a stretch with over ${RUN_MAX} machines, which carries no power` : ''}</small>`, 0, () => { S.credits += refund; sl.m = null; }),
       opt('No, keep it', 0, () => {}) ] };
   }
   if (ui.sub === 'asm' && (!m || m.type === 'assembler')) {
@@ -727,11 +734,12 @@ function menu() {
         lockNote(r) || (m && m.recipe === r ? 'Making these now' : null))) };
   }
   if (ui.sub === 'more' && !m) {
-    return { title: `Plot ${si + 1}: ${sl.terrain ? 'over the deposit' : 'empty'}, more to build`, opts: [
+    return { title: `Plot ${si + 1}: ${sl.terrain ? 'over the deposit' : 'empty'}, more to build`, opts: paged([
       { label: `Warehouse&hellip; <small>$${COST.store}, pick an item to store</small>`, cost: 0, sub: 'store', lock: unl().store ? null : 'Unlocks when a smelter or assembler is held up by the belt limit' },
       { label: `Market&hellip; <small>$${COST.market}, pick an item to sell</small>`, cost: 0, sub: 'market', lock: unl().market ? null : `Unlocks ${unl().store ? '' : 'after warehouses, '}when the depot has scrapped ${MARKET_SCRAP} items (${S.scrapped || 0} so far)` },
+      ...(S.order.idx < PROJ_UNLOCK || spaceAt() >= 0 ? [] : [opt(`Space center <small>${S.proj ? 'Carries on with the project' : 'Builds a radar dish in the middle, in 4 stages'}</small>`, S.proj ? 0 : COST.space, () => { sl.m = mk('space'); projInit(); })]),
       opt(`Dig for stone <small>Makes this plot a deposit of ${DIG_STONE} stone</small>`, DIG_COST, () => { sl.terrain = 'stone'; sl.amount = DIG_STONE; }, sl.terrain ? 'This plot already has a deposit' : S.order.idx >= unlockOf('stone') ? null : `Unlocks at order ${unlockOf('stone') + 1}`),
-      { label: 'Power&hellip; <small>Power plant, battery, solar, wind, wires</small>', cost: 0, sub: 'power' } ] };
+      { label: 'Power&hellip; <small>Power plant, battery, solar, wind, wires</small>', cost: 0, sub: 'power' } ]) };
   }
   if ((ui.sub === 'store' || ui.sub === 'market') && (!m || m.type === ui.sub)) {
     const kind = ui.sub, sells = kind === 'market';
@@ -752,7 +760,7 @@ function menu() {
         : opt('Turn the limit off <small>Machines add until the belt jams and the depot scraps the overflow</small>', 0, () => { S.qoff = true; })) ] };
   }
   if (ui.sub === 'power') return { title: `Plot ${si + 1}: power and wires`, opts: powerOpts(si) };
-  const pw = { label: `Power&hellip; <small>${crafts(m) ? (m.on ? 'Runs on the wire' : 'Burns coal') : isGen(m) ? (m.on ? 'Feeds the wire' : 'Not connected') : m && m.type === 'hq' ? (m.on ? 'Takes spare power' : 'Can take spare power') : 'Wires'}</small>`, cost: 0, sub: 'power' };
+  const pw = { label: `Power&hellip; <small>${crafts(m) ? (m.on ? 'Runs on the wire' : 'Burns coal') : isGen(m) ? (m.on ? 'Feeds the wire' : 'Not connected') : takesSpare(m) ? (m.on ? 'Takes spare power' : 'Can take spare power') : 'Wires'}</small>`, cost: 0, sub: 'power' };
   if (!m) {
     // A deposit can take any building, not just a mine. Building over it leaves the deposit in
     // the ground, untouched: demolish the building and the plot is a deposit again.
@@ -764,20 +772,22 @@ function menu() {
       { label: `Smelter&hellip; <small>$${COST.smelter}, pick a product</small>`, cost: 0, sub: 'smelt' },
       { label: `Assembler&hellip; <small>$${COST.assembler}, pick a product</small>`, cost: 0, sub: 'asm', lock: lockNote('gear') },
       opt('Steel mill <small>Turns 2 iron plates into a steel bar</small>', COST.mill, () => { sl.m = mk('mill', 'steel'); }, lockNote('steel')),
-      { label: 'More&hellip; <small>Warehouse, market, dig for stone, power</small>', cost: 0, sub: 'more' } ] };
+      { label: `More&hellip; <small>Warehouse, market, ${S.order.idx >= PROJ_UNLOCK && spaceAt() < 0 ? 'space center, ' : ''}dig for stone, power</small>`, cost: 0, sub: 'more' } ] };
   }
-  const pj = S.proj, project = S.order.idx < PROJ_UNLOCK && !pj ? [] : [
-    !pj ? opt('Start the space project <small>A radar dish in the middle of the loop, in 4 stages</small>', PROJ_COST, () => { S.proj = { stage: 0, got: {}, sent: 0, hold: false }; flash(`Space project started. Stage 1, excavation, takes ${STAGES[0].need.drill} mining drills.`); })
-      : opt(`${pj.hold ? 'Resume' : 'Pause'} the space project <small>Stage ${pj.stage + 1}, ${STAGES[pj.stage].name.toLowerCase()}: ${projCount()}</small>`, 0, () => { pj.hold = !pj.hold; })];
-  if (m.type === 'hq') return { title: `Plot ${si + 1}: depot`, opts: paged([
+  if (m.type === 'space') {
+    const pj = projInit();
+    return { title: `Plot ${si + 1}: space center`, opts: [
+      opt(`${pj.hold ? 'Resume' : 'Pause'} the project <small>Stage ${pj.stage + 1}, ${STAGES[pj.stage].name.toLowerCase()}: ${projCount()}</small>`, 0, () => { pj.hold = !pj.hold; }),
+      { label: 'Demolish&hellip;', cost: 0, sub: 'demo' }, pw] };
+  }
+  if (m.type === 'hq') return { title: `Plot ${si + 1}: depot`, opts: [
     opt('Extend the loop by 4 plots <small>Opens 4 gaps between buildings</small>', 150 + 100 * S.ext, extend, S.slots.length >= MAXSLOTS ? 'The loop is at full size' : null),
     { label: `Belt limit&hellip; <small>${S.qoff ? 'Off: machines add until the belt jams' : `${quotaNow()} of each item, ${qstep()}`}</small>`, cost: 0, sub: 'qlim' },
-    ...project,
     S.belt3 ? opt('Third lane', 0, () => {}, 'Built. The belt has three lanes')
       : S.belt2 ? opt(`Add a third lane <small>Half as much room again: ${quotaNow(S.qlvl || 0)} to ${quotaNow(S.qlvl || 0, 3 * S.belt.length)} of each item, and half as much again before it jams</small>`, LANE3_COST,
         () => { const note = laneNote(3 * S.belt.length); S.belt3 = Array(S.belt.length).fill(null); flash('Third lane added. The belt now carries three times what one lane does.' + note); })
       : opt(`Add a second lane <small>Twice the room on the belt: ${quotaNow(S.qlvl || 0)} to ${quotaNow(S.qlvl || 0, 2 * S.belt.length)} of each item, and twice as much before it jams</small>`, LANE2_COST,
-        () => { const note = laneNote(2 * S.belt.length); S.belt2 = Array(S.belt.length).fill(null); flash('Second lane added. The belt now carries twice as much.' + note); }), pw ]) };
+        () => { const note = laneNote(2 * S.belt.length); S.belt2 = Array(S.belt.length).fill(null); flash('Second lane added. The belt now carries twice as much.' + note); }), pw ] };
   const up = m.level < 3
     ? opt(`Upgrade to level ${m.level + 1}${m.type === 'store' ? ` <small>Holds ${storeCap(m) + STORE_PER_LEVEL}</small>` : m.type === 'market' ? ' <small>Sells faster</small>'
       : m.type === 'battery' ? ` <small>Holds ${BAT_KJ * (m.level + 1)} kJ</small>` : isGen(m) ? ` <small>Up to ${Math.round({ plant: PLANT_KW, solar: SOLAR_KW, wind: WIND_KW }[m.type] * LVL[m.level + 1])} kW</small>`
@@ -808,7 +818,7 @@ function powerOpts(si) {
   const conn = needsPower(m) ? opt('Disconnect from the wire', 0, () => {}, `${cap(pl(m.recipe))} can only be made on power`)
     : crafts(m) ? opt(m.on ? 'Disconnect from the wire <small>Burns coal instead</small>' : `Connect to the wire <small>Runs on power instead of coal: ${Math.round(DRAW_KW[m.type] * LVL[m.level])} kW while working</small>`, 0, () => { m.on = !m.on; }, connectLock(si))
     : isGen(m) ? opt(m.on ? 'Disconnect from the wire' : 'Connect to the wire <small>Feeds the wire</small>', 0, () => { m.on = !m.on; })
-    : m.type === 'hq' ? opt(m.on ? 'Disconnect from the wire' : 'Connect to the wire <small>Takes the sun and wind power nothing else needs</small>', 0, () => { m.on = !m.on; })
+    : takesSpare(m) ? opt(m.on ? 'Disconnect from the wire' : 'Connect to the wire <small>Takes the sun and wind power nothing else needs</small>', 0, () => { m.on = !m.on; })
     : opt('Connect to the wire', 0, () => {}, m ? `A ${TYPE[m.type]} uses no power` : 'Nothing here to connect');
   return [conn, ...wires];
 }
@@ -836,7 +846,8 @@ function statusOf(si) {
   if (m.type === 'solar') return `Up to ${kw(SOLAR_KW * LVL[m.level])} kW in full sun; the sun is at ${Math.round(sunNow(S.t) * 100)}% now. Making ${kw(m.kw)} kW.` + off;
   if (m.type === 'wind') return `Up to ${kw(WIND_KW * LVL[m.level])} kW in a strong wind; the wind is at ${Math.round(windNow(S.t) * 100)}% now. Making ${kw(m.kw)} kW.` + off;
   if (m.type === 'battery') return `Holds ${kw(m.store)} of ${batCap(m)} kJ (${Math.round(100 * (m.store || 0) / batCap(m))}%). ${m.kw > 0.5 ? `Giving ${kw(m.kw)} kW.` : m.kw < -0.5 ? `Charging at ${kw(-m.kw)} kW.` : 'Idle.'}` + off;
-  if (m.type === 'hq') return `Order ${S.order.idx + 1}: ${S.order.have} of ${S.order.need} ${pl(S.order.item)} delivered. Bonus $${S.order.reward}.${m.on ? ` Taking ${kw(-m.kw)} kW of spare power, ${mj(S.exported)} MJ so far.` : ''}${projNote()}`;
+  if (m.type === 'hq') return `Order ${S.order.idx + 1}: ${S.order.have} of ${S.order.need} ${pl(S.order.item)} delivered. Bonus $${S.order.reward}.${m.on ? ` Taking ${kw(-m.kw)} kW of spare power, ${mj(S.exported)} MJ so far.` : ''}`;
+  if (m.type === 'space') return projNote();
   if (m.type === 'store') return `Holds ${m.stock} of ${storeCap(m)} ${pl(m.recipe)}. Takes one off the belt when nothing would use it before it came back round, and puts one back when a machine would otherwise run short.`;
   if (m.type === 'market') return `Sells ${pl(m.recipe)} for $${price(m.recipe)} each, but only ones nothing would use before they came back round. One sale every ${+(MARKET_TIME / LVL[m.level]).toFixed(1)} s at most. Sold ${m.sold || 0} so far.`;
   const what = m.type === 'mine' ? `${cap(ITEMS[sl.terrain].name)}, ${sl.amount} left in the ground. ` : `Makes ${pl(m.recipe)}. `;
@@ -845,8 +856,9 @@ function statusOf(si) {
   return what + stateHtml(m) + fuel;
 }
 function projNote() {
-  const p = S.proj; if (!p) return '';
-  return ` Space project, stage ${p.stage + 1} of ${STAGES.length}: ${projCount()}.${p.hold ? ' <span class="warn">Paused.</span>' : p.stage === BEAM && !S.slots.some(sl => sl.m && sl.m.type === 'hq' && sl.m.on) ? ' <span class="warn">The depot is not connected to a wire.</span>' : ''}`;
+  const p = projInit(), m = S.slots[spaceAt()].m;
+  return `Stage ${p.stage + 1} of ${STAGES.length}, ${STAGES[p.stage].name.toLowerCase()}, ${STAGES[p.stage].what}: ${projCount()}.${p.hold ? ' <span class="warn">Paused.</span>'
+    : p.stage < BEAM ? '' : m.on ? ` Beaming ${Math.round(beamNow())} kW of spare sun and wind power.` : ' <span class="warn">Not connected to a wire.</span>'}`;
 }
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function stateHtml(m) {
@@ -860,14 +872,14 @@ function stateHtml(m) {
 /* ---------- buildings list: B opens it; buildings are grouped by type and product, Up and Down
    step through them one at a time in that order, and the map marks the one chosen. The list
    stays open over any view (charts, tech tree, walking view); only the map shows the mark. ---------- */
-const BLD_ROWS = 6, BLD_ORDER = ['hq', 'mine', 'smelter', 'assembler', 'mill', 'store', 'market', 'plant', 'solar', 'wind', 'battery'];
+const BLD_ROWS = 6, BLD_ORDER = ['hq', 'space', 'mine', 'smelter', 'assembler', 'mill', 'store', 'market', 'plant', 'solar', 'wind', 'battery'];
 const BLD_VERB = { mine: 'digging', smelter: 'making', assembler: 'making', mill: 'making', store: 'storing', market: 'selling' };
 // One group per type and product, in a fixed order; each holds its plots in loop order.
 function bldGroups() {
   const by = {}, items = Object.keys(ITEMS);
   S.slots.forEach((sl, si) => {
     if (!sl.m) return;
-    const item = sl.m.type === 'hq' || isGen(sl.m) ? null : outOf(sl), key = sl.m.type + '/' + item;
+    const item = takesSpare(sl.m) || isGen(sl.m) ? null : outOf(sl), key = sl.m.type + '/' + item;
     (by[key] = by[key] || { type: sl.m.type, item, plots: [] }).plots.push(si);
   });
   return Object.values(by).sort((a, b) => BLD_ORDER.indexOf(a.type) - BLD_ORDER.indexOf(b.type) || items.indexOf(a.item) - items.indexOf(b.item));
@@ -883,6 +895,7 @@ function bldStep(d) {
 }
 function bldState(m) {
   if (m.type === 'store') return `holds ${m.stock} of ${storeCap(m)}`;
+  if (m.type === 'space') return `stage ${projInit().stage + 1}, ${projCount()}${S.proj.hold ? ', paused' : ''}`;
   if (isGen(m) && !m.on) return '<span class="warn">not connected</span>';
   if (m.type === 'battery') return `${Math.round(100 * (m.store || 0) / batCap(m))}% full`;
   if (m.type === 'plant' && m.state === 'starved') return `<span class="${m.bad >= 20 ? 'bad' : 'warn'}">out of coal</span>`;
@@ -969,7 +982,7 @@ function plotAt(g, si, N, bs) {
 // building, any stretch of belt, the walking lane or the edge of the map. Plots stay evenly
 // spaced, but the whole ring of them may be slid along the loop (g.u0, a fraction of a lap)
 // to get plots out of tight corners. Returns 0 if even the smallest size collides.
-const BS_MIN = 16, BS_MAX = 46, BS_OK = 30, BS_GAP = 6, SLIDES = 12;
+const BS_MIN = 16, BS_MAX = 46, BS_OK = 26, BS_GAP = 6, SLIDES = 12;
 function fitPlots(g, N) {
   const { bw, LANE, w, h } = g, n = Math.ceil(g.P / 5), belt = [], lane = [];
   g.u0 = 0;
@@ -1005,12 +1018,16 @@ function fitPlots(g, N) {
 // The map keeps the open 4x4 curve for as long as buildings fit on it at a readable size
 // (BS_OK). Only when they are crowded does it change shape, to whichever leaves the most room:
 // the tighter 8x8 fold, or (on a short, wide window) one plain loop round the edge.
+let shape = { win: '', k: 1 };
 function geom() {
   const w = cv.clientWidth, h = cv.clientHeight, N = S.slots.length, key = `${w}x${h}x${N}`;
   if (gCache && gCache.key === key) return gCache;
-  let g = fitPlots(track(1, w, h), N);
-  if (g.bs < BS_OK) for (const k of [2, 0]) { const g2 = fitPlots(track(k, w, h), N); if (g2.bs > g.bs || (g2.fits && !g.fits)) g = g2; }
-  g.key = key;
+  // The shape is chosen once for a window size and number of plots, and kept while the buildings fit on
+  // it: a line more or less of text in the header changes the map's height a little, never its shape.
+  const win = `${innerWidth}x${innerHeight}x${N}`, held = shape.win === win ? fitPlots(track(shape.k, w, h), N) : null;
+  let g = held && held.fits ? held : fitPlots(track(1, w, h), N);
+  if (g !== held && g.bs < BS_OK) for (const k of [2, 0]) { const g2 = fitPlots(track(k, w, h), N); if (g2.bs > g.bs || (g2.fits && !g.fits)) g = g2; }
+  g.key = key; shape = { win, k: g.k };
   return gCache = g;
 }
 function onEl(e, t) {
@@ -1041,7 +1058,8 @@ const cardPlot = () => ui.bld != null && S.slots[ui.bld] && S.slots[ui.bld].m ? 
 function beltUse(si) {
   const sl = S.slots[si], m = sl.m, ins = new Set(), outs = [];
   if (!m) return [];
-  if (m.type === 'hq') { ins.add(S.order.item); if (S.proj) Object.keys(ITEMS).forEach(i => { if (projLeft(i)) ins.add(i); }); }
+  if (m.type === 'hq') ins.add(S.order.item);
+  else if (m.type === 'space') Object.keys(ITEMS).forEach(i => { if (projLeft(i)) ins.add(i); });
   else if (m.type === 'market') ins.add(m.recipe);
   else if (m.type === 'store') return beltCount([['store', m.recipe]]);
   else if (m.type === 'plant') ins.add('coal');
@@ -1056,10 +1074,11 @@ function beltUse(si) {
   return rows;
 }
 // The power row of the card, for a machine on the wire or a battery: the kW it takes at full speed, then
-// the most the coal plants on its circuit can make + the most the sun and wind there can. Null for the rest.
+// the most the coal plants on its circuit can make + the most the sun and wind there can. The dish has no full
+// speed: it lists the kW it is beaming, and only sun and wind are any use to it. Null for the rest.
 function powerUse(si) {
-  const m = S.slots[si].m, bat = !!m && m.type === 'battery';
-  if (!bat && !(crafts(m) && (m.on || needsPower(m)))) return null;
+  const m = S.slots[si].m, bat = !!m && m.type === 'battery', dish = !!m && m.type === 'space' && beaming();
+  if (!bat && !dish && !(crafts(m) && (m.on || needsPower(m)))) return null;
   let coal = 0, free = 0;
   if (m.on) {
     const net = nets();
@@ -1070,9 +1089,9 @@ function powerUse(si) {
       else if (g.type === 'wind') free += WIND_KW * LVL[g.level];
     });
   }
-  const kw = Math.round((bat ? BAT_KW : DRAW_KW[m.type]) * LVL[m.level]);
+  const kw = dish ? Math.round(beamNow()) : Math.round((bat ? BAT_KW : DRAW_KW[m.type]) * LVL[m.level]);
   return { dir: 'in', item: 'power', kw, coal: Math.round(coal), free: Math.round(free),
-    level: m.state === 'nopower' || !(coal + free) ? 'bad' : crafts(m) && m.crafting && m.pf < 0.995 ? 'warn' : 'ink' };
+    level: m.state === 'nopower' || !(dish ? free : coal + free) ? 'bad' : crafts(m) && m.crafting && m.pf < 0.995 ? 'warn' : 'ink' };
 }
 function beltCount(rows) {
   const max = quotaNow();
@@ -1213,7 +1232,7 @@ function tileOf(sl, si, edge, lw) {
   let w = m.state === 'working' || m.state === 'charging';
   if (hq) { if (got !== q.got) { q.got = got; if (!q.left) q.left = DROP; } w = q.left > 0; q.a = w ? DROP - q.left : 0; q.left = Math.max(0, q.left - dt); }
   else if (w) q.a += dt * (0.7 + 0.3 * m.level);
-  return { a: q.a, w, level: m.level, edge, lw, item: hq ? ITEMS[S.order.item] : isGen(m) ? null : ITEMS[outOf(sl)], sale: m.prog, day: S.t / DAY,
+  return { a: q.a, w, level: m.level, edge, lw, item: hq ? ITEMS[S.order.item] : isGen(m) || m.type === 'space' ? null : ITEMS[outOf(sl)], sale: m.prog, day: S.t / DAY,
     fill: m.type === 'store' ? m.stock / storeCap(m) : m.type === 'battery' ? (m.store || 0) / batCap(m) : 0 };
 }
 /* ---------- sun and wind, in the top right corner of the map and the walking view: each shows once you
@@ -1302,21 +1321,20 @@ function drawSite(x, y, r) {
   if (won >= 0 && won < 15) { c.strokeStyle = css.haz; c.lineWidth = 0.04; for (let i = 0; i < 3; i++) { const k = (won / 2.5 + i / 3) % 1; c.globalAlpha = 1 - k; c.beginPath(); c.arc(0, -0.3, k * 2, 0, 7); c.stroke(); } }
   c.restore();
 }
-const TAU2 = Math.PI * 2, beamNow = () => { const sl = S.slots.find(q => q.m && q.m.type === 'hq'); return beaming() && sl.m.on ? -(sl.m.kw || 0) : 0; };
+const TAU2 = Math.PI * 2, beamNow = () => { const sl = S.slots[spaceAt()]; return sl && beaming() && sl.m.on ? -(sl.m.kw || 0) : 0; };
 function siteText() {
   const p = S.proj;
   return [`STAGE ${p.stage + 1}: ${STAGES[p.stage].name.toUpperCase()}`, (p.hold ? 'Paused. ' : '') + projCount() + (p.stage === BEAM && !p.hold ? `, ${Math.round(beamNow())} kW` : '')];
 }
-// On the map: the site, its caption, and each delivery on its way over from the depot. Too cramped, only the depot's status line tells.
-const COURIER = 4;
+// On the map: the site, its caption, and each delivery on its way over from the space center. Too cramped, only the building's status line tells.
 function drawMapSite(g, plots) {
   if (!S.proj) return null;
   const q = siteAt(g, plots); if (q.r < 34) return null;
   const capH = 40, r = Math.min(q.r - 4, 180), art = Math.max(18, r - capH / 2), y = q.y - capH / 2, [a, b] = siteText();
   drawSite(q.x, y, art);
-  const hq = plots[S.slots.findIndex(sl => sl.m && sl.m.type === 'hq')];
+  const from = plots[spaceAt()];
   ui.couriers = ui.couriers.filter(k => S.t >= k.t && S.t - k.t < COURIER);
-  for (const k of ui.couriers) { const u = (S.t - k.t) / COURIER, e = u * u * (3 - 2 * u); drawItem(k.item, hq.bx + (q.x - hq.bx) * e, hq.by + (y + art * 0.5 - hq.by) * e, 9); }
+  if (from) for (const k of ui.couriers) { const u = (S.t - k.t) / COURIER, e = u * u * (3 - 2 * u); drawItem(k.item, from.bx + (q.x - from.bx) * e, from.by + (y + art * 0.5 - from.by) * e, 9); }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = `600 14px ${css.body}`; const w = Math.max(ctx.measureText(a).width, ctx.measureText(b).width), top = y + art * 0.93;
   ctx.fillStyle = css.haz; ctx.fillText(a, q.x, top + 9); ctx.fillStyle = css.ink; ctx.fillText(b, q.x, top + 26);
@@ -1425,7 +1443,7 @@ function draw() {
 }
 
 /* ---------- walker's-eye view ---------- */
-const SIGN = { mine: 'MINE', smelter: 'SMELTER', assembler: 'ASSEMBLER', mill: 'STEEL MILL', store: 'WAREHOUSE', market: 'MARKET', hq: 'DEPOT', plant: 'POWER PLANT', solar: 'SOLAR', wind: 'WINDMILL', battery: 'BATTERY' };
+const SIGN = { mine: 'MINE', smelter: 'SMELTER', assembler: 'ASSEMBLER', mill: 'STEEL MILL', store: 'WAREHOUSE', market: 'MARKET', hq: 'DEPOT', space: 'SPACE CENTER', plant: 'POWER PLANT', solar: 'SOLAR', wind: 'WINDMILL', battery: 'BATTERY' };
 function edgeOf(m) {
   if (m.state === 'depleted' || m.state === 'nopower' || (m.state === 'starved' && m.bad >= 30)) return css.bad;
   if (isGen(m)) return !m.on ? css.dim : m.state === 'starved' ? css.warn : m.state === 'working' || m.state === 'charging' ? css.ok : css.dim;
@@ -1484,7 +1502,7 @@ function drawFP() {
       quad([P(mx1, 0, za), P(mx1, 2.2, za), P(mx1, 2.2, zb), P(mx1, 0, zb)], body, edge, 2);
       if (z - 1.5 > NEAR) {
         quad([P(mx1, 0, za), P(mx1, 2.2, za), P(mx2, 2.2, za), P(mx2, 0, za)], '#454d54', edge, 2);
-        const fill = m.type === 'store' ? m.stock / storeCap(m) : m.type !== 'hq' && m.state === 'working' ? m.prog : 0;
+        const fill = m.type === 'store' ? m.stock / storeCap(m) : !takesSpare(m) && m.state === 'working' ? m.prog : 0;
         if (fill > 0) {
           ctx.globalAlpha = fog(z) * 0.35;
           quad([P(mx1, 0, za), P(mx1, 2.2 * fill, za), P(mx2, 2.2 * fill, za), P(mx2, 0, za)], m.type === 'store' ? css.haz : css.ok);
@@ -1528,7 +1546,7 @@ function drawFP() {
     ctx.fillStyle = '#15181b'; ctx.fillRect(c[0] - sw / 2, c[1] - sh / 2, sw, sh);
     ctx.strokeStyle = edge; ctx.lineWidth = on ? 4 : 2; ctx.strokeRect(c[0] - sw / 2, c[1] - sh / 2, sw, sh);
     if (sw < 44) continue;
-    const text = m ? SIGN[m.type] + (m.type === 'hq' ? '' : m.type === 'store' ? ` ${m.stock}/${storeCap(m)}` : ' ' + m.level) : sl.terrain ? `${ITEMS[sl.terrain].name.toUpperCase()} ${sl.amount}` : 'EMPTY PLOT';
+    const text = m ? SIGN[m.type] + (takesSpare(m) ? '' : m.type === 'store' ? ` ${m.stock}/${storeCap(m)}` : ' ' + m.level) : sl.terrain ? `${ITEMS[sl.terrain].name.toUpperCase()} ${sl.amount}` : 'EMPTY PLOT';
     const icon = m ? (m.type === 'hq' ? S.order.item : outOf(sl)) : null;
     ctx.fillStyle = css.ink; ctx.font = `${Math.max(8, sh * 0.5)}px ${css.display}`;
     ctx.fillText(text, c[0] + (icon ? sh * 0.3 : 0), c[1] + 1, sw - sh * (icon ? 1 : 0.4));
@@ -1755,10 +1773,11 @@ function drawTech() {
     ['Market', COST.market, u.market, 'Sells one item at half value', `${u.store ? 'When' : 'After warehouses, when'} the depot has scrapped ${MARKET_SCRAP} items (now ${S.scrapped || 0})`, u.store],
     ...[['plant', 'Coal power plant', `Coal into up to ${PLANT_KW} kW`], ['battery', 'Battery', `Stores ${BAT_KJ} kJ a level`],
       ['solar', 'Solar panel', `Up to ${SOLAR_KW} kW in daylight`], ['wind', 'Windmill', `Up to ${WIND_KW} kW, with the wind`]]
-      .map(([t, name, note]) => [name, COST[t], idx >= POWER_UNLOCK[t], note, `After order ${POWER_UNLOCK[t]}`, idx + 1 === POWER_UNLOCK[t]])];
-  const bw5 = (w - 2 * pad - 4 * gap) / 5;
+      .map(([t, name, note]) => [name, COST[t], idx >= POWER_UNLOCK[t], note, `After order ${POWER_UNLOCK[t]}`, idx + 1 === POWER_UNLOCK[t]]),
+    ['Space center', COST.space, idx >= PROJ_UNLOCK, 'Builds the dish in the middle', `After order ${PROJ_UNLOCK}`, idx + 1 === PROJ_UNLOCK]];
+  const bw5 = (w - 2 * pad - 5 * gap) / 6;
   B.forEach(([name, cost, ok, note, need, next], i) => {
-    const x = pad + (i % 5) * (bw5 + gap), y = by + Math.floor(i / 5) * (bh + 8);
+    const x = pad + (i % 6) * (bw5 + gap), y = by + Math.floor(i / 6) * (bh + 8);
     box(x, y, bw5, bh, ok ? css.ok : next ? css.haz : css.joint, !ok);
     text(`${name}  $${cost}`, x + 10, y + 15, strong, ok ? css.ink : css.dim, 'left', bw5 - 18);
     text(ok ? note : need, x + 10, y + 33, small, ok || !next ? css.dim : css.haz, 'left', bw5 - 18);
@@ -1782,7 +1801,7 @@ function drawPower() {
 
   // buildings on wires, by network
   const leftW = Math.max(300, Math.min(440, w * 0.34)), net = nets(), byNet = new Map();
-  S.slots.forEach((sl, si) => { const m = sl.m; if (m && m.on && (crafts(m) || isGen(m) || m.type === 'hq')) { if (!byNet.has(net[si])) byNet.set(net[si], []); byNet.get(net[si]).push(si); } });
+  S.slots.forEach((sl, si) => { const m = sl.m; if (m && m.on && (crafts(m) || isGen(m) || takesSpare(m))) { if (!byNet.has(net[si])) byNet.set(net[si], []); byNet.get(net[si]).push(si); } });
   text('POWER NOW', pad, 24, head, css.ink);
   text(`Sun ${Math.round(sunNow(S.t) * 100)}%   Wind ${Math.round(windNow(S.t) * 100)}%`, pad + leftW, 24, body, css.dim, 'right');
   const burners = S.slots.filter(sl => burnsCoal(sl.m)).length;
@@ -1903,7 +1922,7 @@ function render() {
   put('sPace', S.mph.toFixed(1) + ' mph' + (ui.fast ? ' &times;4' : ''));
   const pay = walkPay();
   put('sIncline', (S.incline || 0).toFixed(1) + '% <small>' + (pay ? `$${pay < 10 ? pay.toFixed(1) : Math.round(pay)} a min` : 'walking pays $0') + '</small>');
-  put('sState', ui.paused ? 'STOPPED' : S.dir > 0 ? 'WALKING &rarr;' : '&larr; WALKING');
+  put('sState', ui.paused ? 'STOPPED' : S.dir > 0 ? 'WALK &rarr;' : '&larr; WALK');
   $('sState').className = ui.paused ? 'stop' : 'walk';
   put('tWalk', ui.paused ? 'Walk' : 'Stop'); awake();
   if ($('tWalk').classList.contains('go') !== ui.paused) $('tWalk').classList.toggle('go', ui.paused);
@@ -2407,5 +2426,5 @@ if (typeof document !== 'undefined') {
   const hot = window.claude && window.claude.hot;
   if (hot && hot.ready) hot.ready(d => boot(fresh ? null : d)); else boot(fresh ? null : hot && hot.data);
 } else {
-  module.exports = { STAGES, PROJ_UNLOCK, goodS, TYPE, K, runLoad, runsAt, connectLock, wireLock, statusLine, ACH, achCheck, achRebase, get player() { return player; }, set player(p) { player = p; }, beltUse, wireRuns, quotaNow, init() { S = newGame(); return S; }, load(d) { S = d; powerMigrate(); return S; }, get S() { return S; }, nets, gridStep, powerOpts, statusOf, todos, bldGroups, bldRow, extend, wireAhead, connectHere, inCap, wouldUse, wouldStarve, mk, price, RECIPES, ITEMS, ORDERS, orderAt, storeCap, ui, advance, choose, menu, todos, advise, sel, SPACING };
+  module.exports = { STAGES, PROJ_UNLOCK, spaceAt, goodS, TYPE, K, runLoad, runsAt, connectLock, wireLock, statusLine, ACH, achCheck, achRebase, get player() { return player; }, set player(p) { player = p; }, beltUse, wireRuns, quotaNow, init() { S = newGame(); return S; }, load(d) { S = d; powerMigrate(); return S; }, get S() { return S; }, nets, gridStep, powerOpts, statusOf, todos, bldGroups, bldRow, extend, wireAhead, connectHere, inCap, wouldUse, wouldStarve, mk, price, RECIPES, ITEMS, ORDERS, orderAt, storeCap, ui, advance, choose, menu, todos, advise, sel, SPACING };
 }
