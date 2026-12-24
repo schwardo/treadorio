@@ -13,7 +13,6 @@
 <header>
   <a class="brand" href="./">TREADORIO</a>
   <nav><a href="rules/">Rules</a><a href="about/">About</a></nav>
-  <div id="acct"><span id="who" hidden></span><a id="signIn" href="/api/auth/login?to=home" hidden>Sign in</a><button id="signOut" type="button" hidden>Sign out</button></div>
 </header>
 <main class="hero">
   <h1>TREADORIO</h1>
@@ -25,37 +24,20 @@
     <a class="btn" href="rules/">Rules</a>
   </div>
   <p class="note" id="note" hidden>Play starts a new factory. The one in this browser stays saved under its own link: press Continue and copy the address if you want to keep it.</p>
-  <p class="note" id="said" role="status" hidden></p>
 </main>
+<script src="site.js" data-page="home"></script>
 <script>
 // Signed out, Play always starts a new factory. When this browser already has one, it goes to
 // play/#new (the game then starts fresh under a new save code) and Continue goes back to the
 // existing one. Signed in, the account has one factory, so Play is the only way in.
-const $ = id => document.getElementById(id), HINT = 'treadorio-player';   // HINT: who the game should open as, before the server has answered
 function buttons() {
-  let signedIn = null, has = null; try { signedIn = localStorage.getItem(HINT); has = localStorage.getItem('treadline-v1'); } catch (e) {}
-  const two = !signedIn && !!has;
+  let signedIn = null, has = null; try { signedIn = localStorage.getItem('treadorio-player'); has = localStorage.getItem('treadline-v1'); } catch (e) {}
+  const two = !signedIn && !!has, $ = id => document.getElementById(id);
   $('play').href = two ? 'play/#new' : 'play/';
   $('cont').hidden = $('note').hidden = !two;
 }
-function say(text) { $('said').textContent = text; $('said').hidden = false; }
 buttons();
-fetch('/api/auth/me', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(me => {
-  if (!me) return;
-  const p = me.player;
-  try { if (p) localStorage.setItem(HINT, JSON.stringify(p)); else localStorage.removeItem(HINT); } catch (e) {}
-  $('who').textContent = p ? p.name : ''; $('who').title = p ? 'Signed in with ' + p.provider : '';
-  $('who').hidden = $('signOut').hidden = !p; $('signIn').hidden = !!p || !me.providers.length;
-  buttons();
-}).catch(() => {});
-$('signOut').addEventListener('click', async () => {
-  let ok = false; try { ok = (await fetch('/api/auth/logout', { method: 'POST' })).ok; } catch (e) {}
-  if (!ok) { say('The server could not be reached, so you are still signed in. Try again.'); return; }
-  try { localStorage.removeItem(HINT); } catch (e) {}
-  location.reload();
-});
-const why = new URLSearchParams(location.search).get('signin');
-if (why) { say(why === 'cancelled' ? 'Sign-in was cancelled.' : why === 'expired' ? 'That sign-in took too long. Try again.' : 'Sign-in did not work. Try again.'); history.replaceState(null, '', location.pathname); }
+document.addEventListener('account', buttons);
 </script>
 </body>
 </html>

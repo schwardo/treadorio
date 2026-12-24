@@ -22,7 +22,7 @@ createServer(async (req, res) => {
   }
   // The site's own files: index.html for a folder, else the file itself.
   const rel = url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname;
-  const ext = rel.split('.').pop(), type = { html: 'text/html', css: 'text/css' }[ext];
+  const ext = rel.split('.').pop(), type = { html: 'text/html', css: 'text/css', js: 'text/javascript' }[ext];
   if (type && !rel.includes('..')) {
     try { const body = await readFile(new URL('..' + rel, import.meta.url)); res.writeHead(200, { 'content-type': type }); res.end(body); return; } catch (e) {}
   }

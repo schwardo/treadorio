@@ -82,6 +82,7 @@ test('one sign-in link: straight to a lone provider, a list of several, and back
   const back = q => lone.callback(ask('/api/auth/callback/google?error=access_denied&state=' + new URL(q.headers.get('location')).searchParams.get('state'), jar(q))).then(x => x.headers.get('location'));
   assert.equal(await back(r), site + '/?signin=cancelled');
   assert.equal(await back(await lone.login(ask('/api/auth/login?to=//evil.test'))), site + '/play/?signin=cancelled');
+  assert.equal(await back(await lone.login(ask('/api/auth/login?to=rules'))), site + '/rules/?signin=cancelled');
   const list = await (await makeAuth({ env }).login(ask('/api/auth/login?to=home'))).text();
   for (const p of ['google', 'discord', 'github']) assert.ok(list.includes(`provider=${p}&amp;to=home`));
 });

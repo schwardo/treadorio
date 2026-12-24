@@ -31,7 +31,7 @@ The whole game is one self-contained page, `play/index.html`, with no build step
 
 | Path | What it is |
 |---|---|
-| `index.html`, `rules/`, `about/`, `site.css` | The landing, rules and about pages |
+| `index.html`, `rules/`, `about/`, `site.css`, `site.js` | The landing, rules and about pages, and the account links on them |
 | `play/index.html` | The game |
 | `api/save.js`, `api/_lib/saves.js` | The save API, a Vercel function storing saves in Vercel Blob |
 | `api/auth/`, `api/_lib/auth.js` | Sign-in. No user database: the player's provider and id are in an encrypted cookie |

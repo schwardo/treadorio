@@ -26,7 +26,7 @@ const PROVIDERS = {
 };
 
 // The pages a sign-in can start from, and so return to.
-const PAGES = { home: '/', play: '/play/' };
+const PAGES = { home: '/', play: '/play/', rules: '/rules/', about: '/about/' };
 const pageOf = to => Object.hasOwn(PAGES, to) ? PAGES[to] : PAGES.play;
 
 export const playerId = key => createHash('sha256').update(key).digest('hex');
