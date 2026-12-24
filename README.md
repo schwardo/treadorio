@@ -35,7 +35,7 @@ The game is a page and two scripts, with no build step.
 | `play/index.html`, `play/game.js` | The game |
 | `play/check.js` | What counts as a factory: used by the game and by the server |
 | `api/save.js`, `api/games.js`, `api/_lib/saves.js` | Saves by code, and an account's games: Vercel functions storing them in Vercel Blob |
-| `api/auth/`, `api/_lib/auth.js` | Sign-in. No user database: the player's provider and id are in an encrypted cookie |
+| `api/auth/`, `api/_lib/auth.js` | Sign-in. No user database: the player's provider and id are in an encrypted cookie. Signing out also marks that sign-in as ended in the store (`ended/`), so copies of the cookie stop working |
 | `vercel.json` | The security headers sent with every page. The local server sends the same ones |
 | `dev/server.js` | A local stand-in for the site, with saves kept in memory |
 | `test/` | Tests for the save API and sign-in |

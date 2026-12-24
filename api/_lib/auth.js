@@ -1,7 +1,10 @@
 // Sign-in with an outside provider, with no user database. A player is a provider plus that
 // provider's id for them ("google:1234"), kept in an encrypted cookie. Signing in with two
 // providers makes two separate players. A provider is offered once its two keys are set.
-import { createHash } from 'node:crypto';
+// Each sign-in has an id of its own (sid), which renewing the cookie keeps. Signing out writes that id
+// down as ended, so a copy of the cookie taken earlier stops working too, not just this browser's.
+//   ended/<sid hash>.json   { at }   a sign-in that was signed out of
+import { createHash, randomUUID } from 'node:crypto';
 import { EncryptJWT, jwtDecrypt } from 'jose';
 import * as oauth from 'oauth4webapi';
 
@@ -31,8 +34,11 @@ const pageOf = to => Object.hasOwn(PAGES, to) ? PAGES[to] : PAGES.play;
 
 export const playerId = key => createHash('sha256').update(key).digest('hex');
 
+const endedPath = sid => 'ended/' + createHash('sha256').update(sid).digest('hex') + '.json';
+
+// store: { read(path) -> text or null, write(path, text) }. If it fails, nobody counts as signed in or out: it throws.
 // devLogin adds a pretend provider for the local server. Nothing under api/ turns it on.
-export function makeAuth({ env = process.env, fetch = globalThis.fetch, devLogin = false } = {}) {
+export function makeAuth({ env = process.env, fetch = globalThis.fetch, store, devLogin = false } = {}) {
   const keysOf = name => {
     const id = env[name.toUpperCase() + '_CLIENT_ID'], secret = env[name.toUpperCase() + '_CLIENT_SECRET'];
     return Object.hasOwn(PROVIDERS, name) && id && secret && env.AUTH_SECRET ? { id, secret } : null;
@@ -52,7 +58,7 @@ export function makeAuth({ env = process.env, fetch = globalThis.fetch, devLogin
   const originOf = request => env.AUTH_ORIGIN || new URL(request.url).origin;
   const cookie = (request, name, value, seconds) =>
     `${name}=${value}; Path=/; Max-Age=${seconds}; HttpOnly; SameSite=Lax${originOf(request).startsWith('https:') ? '; Secure' : ''}`;
-  const sessionCookie = async (request, s) => cookie(request, SESSION, await seal('session', { key: s.key, name: s.name, provider: s.provider }, SESSION_DAYS * DAY), SESSION_DAYS * DAY);
+  const sessionCookie = async (request, s) => cookie(request, SESSION, await seal('session', { key: s.key, name: s.name, provider: s.provider, sid: s.sid || randomUUID() }, SESSION_DAYS * DAY), SESSION_DAYS * DAY);
   const go = (to, cookies = []) => {
     const h = new Headers({ location: to, 'cache-control': 'no-store' });
     for (const c of cookies) h.append('set-cookie', c);
@@ -75,7 +81,11 @@ export function makeAuth({ env = process.env, fetch = globalThis.fetch, devLogin
 
   async function player(request) {
     const s = await open('session', request);
-    return s && typeof s.key === 'string' ? { id: playerId(s.key), key: s.key, name: s.name, provider: s.provider, iat: s.iat } : null;
+    if (!s || typeof s.key !== 'string') return null;
+    // Cookies from before sign-ins had ids share one per player, so signing out of one ends all of those.
+    const sid = typeof s.sid === 'string' ? s.sid : 'before ids ' + s.key;
+    if (await store.read(endedPath(sid)) != null) return null;
+    return { id: playerId(s.key), key: s.key, name: s.name, provider: s.provider, iat: s.iat, sid };
   }
 
   return {
@@ -135,6 +145,11 @@ export function makeAuth({ env = process.env, fetch = globalThis.fetch, devLogin
         return fail('failed');
       }
     },
-    async logout(request) { return json(200, { ok: true }, [cookie(request, SESSION, '', 0)]); },
+    // The id is written down first: if that fails, the player is told they are still signed in.
+    async logout(request) {
+      const p = await player(request);
+      if (p) await store.write(endedPath(p.sid), JSON.stringify({ at: Date.now() }));
+      return json(200, { ok: true }, [cookie(request, SESSION, '', 0)]);
+    },
   };
 }

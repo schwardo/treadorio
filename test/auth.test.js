@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeAuth } from '../api/_lib/auth.js';
+import { createHash } from 'node:crypto';
+import { EncryptJWT } from 'jose';
+import { makeAuth as make } from '../api/_lib/auth.js';
+
+const memory = () => { const files = new Map(); return { files, read: async p => files.get(p) ?? null, write: async (p, t) => { files.set(p, t); } }; };
+const makeAuth = o => make({ store: memory(), ...o });
 
 const env = { AUTH_SECRET: 's', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gs', DISCORD_CLIENT_ID: 'did', DISCORD_CLIENT_SECRET: 'ds', GITHUB_CLIENT_ID: 'hid', GITHUB_CLIENT_SECRET: 'hs' };
 const site = 'https://site.test', b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -85,4 +90,47 @@ test('one sign-in link: straight to a lone provider, a list of several, and back
   assert.equal(await back(await lone.login(ask('/api/auth/login?to=rules'))), site + '/rules/?signin=cancelled');
   const list = await (await makeAuth({ env }).login(ask('/api/auth/login?to=home'))).text();
   for (const p of ['google', 'discord', 'github']) assert.ok(list.includes(`provider=${p}&amp;to=home`));
+});
+
+const who = async (auth, cookie) => (await (await auth.me(ask('/x', cookie))).json()).player;
+const session = r => jar(r).split('; ').find(c => c.startsWith('treadorio_session='));
+// A session cookie as it would have been made some time ago, with or without an id.
+const cookieFrom = async (secondsAgo, extra) => 'treadorio_session=' + await new EncryptJWT({ key: 'google:66', name: 'Goo', provider: 'google', ...extra }).setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
+  .setAudience('session').setIssuedAt(Math.floor(Date.now() / 1000) - secondsAgo).setExpirationTime('1h').encrypt(createHash('sha256').update('s').digest());
+
+test('signing out ends that sign-in for every copy of its cookie, and no other', async () => {
+  const auth = make({ env, store: memory(), devLogin: true }), signIn = async () => session(await auth.login(ask('/api/auth/login?provider=dev')));
+  const here = await signIn(), there = await signIn();
+  assert.ok(await who(auth, here));
+  const out = await auth.logout(ask('/x', here));
+  assert.equal(out.status, 200); assert.match(out.headers.getSetCookie()[0], /^treadorio_session=;.*Max-Age=0/);
+  assert.equal(await who(auth, here), null);
+  assert.equal(await auth.player(ask('/x', here)), null, 'the saves ask this');
+  assert.ok(await who(auth, there), 'signed in elsewhere');
+  assert.ok(await who(auth, await signIn()), 'and can sign in again');
+});
+
+test('a renewed cookie is the same sign-in: ending either ends both', async () => {
+  for (const extra of [{ sid: 'one' }, {}]) {
+    const auth = makeAuth({ env }), old = await cookieFrom(2 * 86400, extra), renewed = session(await auth.me(ask('/x', old)));
+    assert.ok(renewed && renewed !== old); assert.ok(await who(auth, renewed));
+    await auth.logout(ask('/x', old));
+    assert.equal(await who(auth, renewed), null); assert.equal(await who(auth, old), null);
+    assert.equal((await auth.me(ask('/x', old))).headers.getSetCookie().length, 0, 'an ended one is not renewed');
+  }
+});
+
+test('signing out without being signed in stores nothing', async () => {
+  const store = memory(), auth = make({ env, store });
+  assert.equal((await auth.logout(ask('/x'))).status, 200);
+  assert.equal((await auth.logout(ask('/x', 'treadorio_session=junk'))).status, 200);
+  assert.equal(store.files.size, 0);
+});
+
+test('if the store cannot be reached, sign-out does not claim to have worked and nobody is let in', async () => {
+  const store = memory(), auth = make({ env, store }), c = await cookieFrom(5, { sid: 'x' });
+  store.write = async () => { throw new Error('down'); };
+  await assert.rejects(auth.logout(ask('/x', c)));
+  store.read = async () => { throw new Error('down'); };
+  await assert.rejects(auth.player(ask('/x', c)));
 });
