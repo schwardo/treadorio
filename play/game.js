@@ -219,7 +219,7 @@ function gridStep(dt) {
     if (!groups.has(net[si])) groups.set(net[si], { use: [], gen: [], plants: [], bats: [], hq: null, space: null });
     const gp = groups.get(net[si]);
     if (m.type === 'hq') gp.hq = m;
-    else if (m.type === 'space') { if (beaming()) gp.space = m; }
+    else if (m.type === 'space') { if (powered()) gp.space = m; }
     else if (crafts(m)) gp.use.push(m);
     else if (m.type === 'solar') gp.gen.push([m, SOLAR_KW * LVL[m.level] * sun]);
     else if (m.type === 'wind') gp.gen.push([m, WIND_KW * LVL[m.level] * wind]);
@@ -238,7 +238,7 @@ function gridStep(dt) {
     const fromP = Math.min(P, need); need -= fromP;
     const fromB = Math.min(B, need); need -= fromB;
     const frac = D > 0 ? (D - need) / D : 1;
-    // the special project's uplink comes after the machines and before the batteries charge, and may drain them
+    // the special project comes after the machines and before the batteries charge, and may drain them
     const up = gp.space ? projUp(R - fromR + P - fromP + B - fromB, dt) : 0, upR = Math.min(up, R - fromR), upP = Math.min(up - upR, P - fromP), upB = up - upR - upP;
     if (gp.space) { gp.space.kw = -up; add('u:beam', up); }
     const charge = upB > 0 ? 0 : Math.min(Bin, R - fromR - upR + P - fromP - upP), chargeR = Math.min(charge, R - fromR - upR), chargeP = charge - chargeR;
@@ -271,6 +271,7 @@ function gridStep(dt) {
 // A factory from before coal gets a large coal mine, on an empty plot if there is one, otherwise on
 // a new plot opened just after the depot. It starts at level 3, since a grown factory burns a lot.
 function powerMigrate() {
+  projMigrate();
   if (S.pw) return;
   S.pw = 1;
   if (S.slots.some(sl => sl.terrain === 'coal')) return;
@@ -347,38 +348,56 @@ function unlocks() {
    What it builds is a surprise. Until a player sees it, nothing on a page may say: not the rules, the tech
    tree, the achievement, the building's picture or its menu. A stage is named only once it is reached.
    The end of the game: a radar dish in the middle of the loop, built by one building, the special
-   project area (type 'space'), in five stages. Three take items off the belt at its plot and pay nothing; the fourth
-   counts laps walked. The last sends WORLD_B bytes, starting at 1 KB/s and speeding up by the same share every
-   second (UP_TIME seconds in all), and the power it needs climbs the same way from UP_KW0 to UP_KW1. It takes
-   what the machines leave of the sun, wind, coal plants and batteries on its wire; with less than it needs it
-   stalls, sending nothing and using nothing, and looks again every UP_RETRY seconds. Sent, that is one world,
+   project area (type 'space'), in six stages. Three take items off the belt at its plot and pay nothing; the fourth
+   counts laps walked. The fifth takes circuits and power: each circuit is COMP_STEP seconds of building up, and over
+   all of them capacity climbs from COMP_F0 to COMP_F1 FLOPS and the power it needs from COMP_KW0 to COMP_KW1, both by
+   the same share every second. Short of circuits it waits and uses nothing. The last sends WORLD_B bytes, starting at 1 KB/s and speeding up by the same share every
+   second (UP_TIME seconds in all), and the power it needs climbs the same way from UP_KW0 to UP_KW1. Both
+   take what the machines leave of the sun, wind, coal plants and batteries on its wire; with less than they need they
+   stall, doing nothing and using nothing, and look again every UP_RETRY seconds. Sent, that is one world,
    and the last stage begins again. S.proj: { stage, got: item -> how many this stage, laps, up: seconds of
-   sending so far in this world, worlds, hold: paused, wait: seconds until it looks again, have: kW it found }.
+   compressing, or of sending in this world, so far, worlds, hold: paused, wait: seconds until it looks again, have: kW it found,
+   v: 2 since there were six stages }.
    It outlasts the building, so an area can be demolished and built again elsewhere for nothing. */
 const COURIER = 4, PROJ_UNLOCK = 10;   // open from order 11
 const WORLD_B = 2.1e21, UP_B0 = 1000, UP_TIME = 1200, UP_KW0 = 10, UP_KW1 = 5000, UP_RETRY = 10;
 const UP_K = (() => { let k = 0.03; for (let i = 0; i < 60; i++) k = Math.log(WORLD_B * k / UP_B0 + 1) / UP_TIME; return k; })();   // the growth a second that sends it all in UP_TIME
+const COMP_F0 = 1e3, COMP_F1 = 1e12, COMP_N = 80, COMP_STEP = 6, COMP_TIME = COMP_N * COMP_STEP, COMP_KW0 = 10, COMP_KW1 = 1000;
 const spaceAt = () => S.slots.findIndex(sl => sl.m && sl.m.type === 'space');
-const projInit = () => S.proj || (S.proj = { stage: 0, got: {}, laps: 0, up: 0, worlds: 0, hold: false });
+const projInit = () => S.proj || (S.proj = { stage: 0, got: {}, laps: 0, up: 0, worlds: 0, hold: false, v: 2 });
 const STAGES = [
   { name: 'Excavation', need: { drill: 10 } },
   { name: 'Construction', need: { steel: 40, brick: 80 } },
-  { name: 'Assembly', need: { circuit: 80 } },
-  { name: 'Neural scanning', need: {}, laps: 3 },
+  { name: 'Assembly', need: { motor: 80 } },
+  { name: 'Neural scanning', need: {}, laps: 2 },
+  { name: 'Compression', need: { circuit: COMP_N } },
   { name: 'Connectome uplink', need: {} },
 ];
-const BEAM = STAGES.length - 1, SCAN = BEAM - 1;
-const projOn = st => !!S.proj && S.proj.stage === st && !S.proj.hold && spaceAt() >= 0, beaming = () => projOn(BEAM), scanning = () => projOn(SCAN);
-const projLeft = X => { const p = S.proj; return !p || p.hold || p.stage >= SCAN || spaceAt() < 0 ? 0 : Math.max(0, (STAGES[p.stage].need[X] || 0) - (p.got[X] || 0)); };
+const BEAM = STAGES.length - 1, COMP = BEAM - 1, SCAN = COMP - 1;
+// A project from when there were five stages: assembly took circuits (now motors, at the same share done), and the uplink was the fifth.
+function projMigrate() {
+  const p = S.proj; if (!p || p.v) return;
+  p.v = 2;
+  if (p.stage === 2) p.got = { motor: Math.floor((p.got.circuit || 0) * STAGES[2].need.motor / 80) };
+  else if (p.stage === 4) p.stage = BEAM;
+}
+const projOn = st => !!S.proj && S.proj.stage === st && !S.proj.hold && spaceAt() >= 0, beaming = () => projOn(BEAM), scanning = () => projOn(SCAN), compressing = () => projOn(COMP), powered = () => beaming() || compressing();
+const projLeft = X => { const p = S.proj; return !p || p.hold || spaceAt() < 0 ? 0 : Math.max(0, (STAGES[p.stage].need[X] || 0) - (p.got[X] || 0)); };
 const lapsNow = () => Math.min(STAGES[SCAN].laps, Math.abs(S.proj.laps || 0)), worldsDone = () => S.proj && S.proj.worlds || 0;
 const upSent = () => UP_B0 / UP_K * (Math.exp(UP_K * (S.proj.up || 0)) - 1), upRate = () => UP_B0 * Math.exp(UP_K * (S.proj.up || 0));
 const upNeed = (t = S.proj.up || 0) => UP_KW0 * Math.pow(UP_KW1 / UP_KW0, Math.min(1, t / UP_TIME));
-const bytes = v => { let u = 0; while (v >= 999.5 && u < 7) { v /= 1000; u++; } return `${v < 9.95 && u ? v.toFixed(1) : Math.round(v)} ${['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB'][u]}`; };
+const compPart = () => Math.min(1, (S.proj.up || 0) / COMP_TIME), compFlops = () => COMP_F0 * Math.pow(COMP_F1 / COMP_F0, compPart());
+const compNeed = (t = S.proj.up || 0) => COMP_KW0 * Math.pow(COMP_KW1 / COMP_KW0, Math.min(1, t / COMP_TIME));
+const compDry = () => (S.proj.up || 0) >= (S.proj.got.circuit || 0) * COMP_STEP - 1e-6;      // every circuit it has is used up
+const projKw = () => S.proj.stage === COMP ? compNeed() : upNeed();     // what the present stage needs just now
+const metric = (v, unit) => { let u = 0; while (v >= 999.5 && u < 7) { v /= 1000; u++; } return `${v < 9.95 && u ? v.toFixed(1) : Math.round(v)} ${['', 'K', 'M', 'G', 'T', 'P', 'E', 'Z'][u]}${unit}`; };
+const bytes = v => metric(v, 'B'), flops = v => metric(v, 'FLOPS');
 const watts = kw => kw < 999.5 ? `${Math.round(kw)} kW` : `${(kw / 1000).toFixed(1)} MW`;
 // How far along the present stage is, 0 to 1.
 function projPart() {
   const p = S.proj; if (p.stage === BEAM) return 1;
   if (p.stage === SCAN) return lapsNow() / STAGES[SCAN].laps;
+  if (p.stage === COMP) return compPart();
   const need = STAGES[p.stage].need, sum = o => Object.keys(need).reduce((a, k) => a + (o[k] || 0), 0);
   return sum(p.got) / sum(need);
 }
@@ -386,33 +405,35 @@ function projCount() {
   const p = S.proj;
   if (p.stage === BEAM) return `${bytes(upSent())} of ${bytes(WORLD_B)}${p.worlds ? `, world ${p.worlds + 1}` : ''}`;
   if (p.stage === SCAN) return `${Math.floor(lapsNow() * 10) / 10} of ${STAGES[SCAN].laps} laps`;
-  return Object.entries(STAGES[p.stage].need).map(([k, n]) => `${p.got[k] || 0} of ${n} ${pl(k)}`).join(', ');
+  return (p.stage === COMP ? `${flops(compFlops())} of ${flops(COMP_F1)}, ` : '') + Object.entries(STAGES[p.stage].need).map(([k, n]) => `${p.got[k] || 0} of ${n} ${pl(k)}`).join(', ');
 }
 function projNext() {
-  const p = S.proj; p.stage++; p.got = {}; p.laps = 0; p.up = 0;
+  const p = S.proj; p.stage++; p.got = {}; p.laps = 0; p.up = 0; p.wait = 0;
   flash(`Special project: ${STAGES[p.stage - 1].name.toLowerCase()} is done. Stage ${p.stage + 1}, ${STAGES[p.stage].name.toLowerCase()}, ${p.stage === BEAM ? 'takes power, and more of it all the time: connect the special project area to a wire'
+    : p.stage === COMP ? 'takes circuits and power, and more power all the time: connect the special project area to a wire'
     : p.stage === SCAN ? `needs you to walk ${STAGES[SCAN].laps} laps of the loop` : 'takes ' + Object.keys(STAGES[p.stage].need).map(pl).join(' and ')}.`);
 }
 function projTake(X) {
   const p = S.proj; p.got[X] = (p.got[X] || 0) + 1;
   if (!SIM) { ui.couriers.push({ item: X, t: S.t }); if (ui.couriers.length > 40) ui.couriers.shift(); }
-  if (!Object.keys(STAGES[p.stage].need).some(k => projLeft(k) > 0)) projNext();
+  if (p.stage !== COMP && !Object.keys(STAGES[p.stage].need).some(k => projLeft(k) > 0)) projNext();
 }
 // Laps count ground covered one way round: turning back undoes some.
 function projLap(part) { S.proj.laps = (S.proj.laps || 0) + part; if (lapsNow() >= STAGES[SCAN].laps) projNext(); }
-// One step of the uplink with `have` kW to be had. Returns the kW it takes.
+// One step of compression or the uplink with `have` kW to be had. Returns the kW it takes.
 function projUp(have, dt) {
-  const p = S.proj, need = upNeed((p.up || 0) + dt); p.have = have; p.wait = Math.max(0, (p.wait || 0) - dt);
-  if (p.wait > 0) return 0;
+  const p = S.proj, comp = p.stage === COMP, need = (comp ? compNeed : upNeed)((p.up || 0) + dt); p.have = have; p.wait = Math.max(0, (p.wait || 0) - dt);
+  if (p.wait > 0 || (comp && compDry())) return 0;
   if (have < need - 1e-6) { p.wait = UP_RETRY; return 0; }
   p.up = (p.up || 0) + dt;
+  if (comp) { p.up = Math.min(p.up, (p.got.circuit || 0) * COMP_STEP); if (p.up >= COMP_TIME - 1e-6) projNext(); return need; }
   if (p.up >= UP_TIME - 1e-6) {
     p.up = 0; p.worlds = (p.worlds || 0) + 1; ui.wonT = S.t;
     flash(p.worlds === 1 ? 'The connectome is through: 2.1 zettabytes, one whole world. The next one starts again at 1 KB/s.' : `World ${p.worlds} is through. The next one starts again at 1 KB/s.`);
   }
   return need;
 }
-const stalled = () => beaming() && (S.proj.wait || 0) > 0;
+const stalled = () => powered() && (S.proj.wait || 0) > 0;
 
 /* ---------- achievements ----------
    Earned by a signed-in player and kept with the account (player.ach: id -> when, in ms), so they
@@ -611,7 +632,7 @@ function tickMachine(sl, dt) {
   const m = sl.m; if (!m || m.type === 'hq') return;
   if (m.type === 'store') { m.state = m.stock >= storeCap(m) ? 'full' : 'idle'; return; }
   if (m.type === 'market') { m.prog = Math.min(1, m.prog + dt * LVL[m.level] / MARKET_TIME); m.state = m.prog < 1 ? 'working' : 'idle'; return; }
-  if (m.type === 'space') { projInit(); m.prog = Math.max(0, m.prog - dt / COURIER); m.state = m.prog > 0 || scanning() || (beaming() && m.on && m.kw < -0.5) ? 'working' : 'idle'; return; }
+  if (m.type === 'space') { projInit(); m.prog = Math.max(0, m.prog - dt / COURIER); m.state = m.prog > 0 || scanning() || (powered() && m.on && m.kw < -0.5) ? 'working' : 'idle'; return; }
   if (isGen(m)) return;                 // power buildings are run by gridStep
   const sp = LVL[m.level];
   if (m.type === 'mine') {
@@ -699,7 +720,7 @@ function todos() {
   }
   if (stalled()) {
     const si = spaceAt(), fwd = mod((si * SPACING - S.pos) * S.dir, L);
-    out.push({ si, sev: 2, fwd, back: L - fwd, text: `The special project has stalled. It needs ${watts(upNeed())} and its wire has ${watts(S.proj.have || 0)} to spare.` });
+    out.push({ si, sev: 2, fwd, back: L - fwd, text: `The special project has stalled. It needs ${watts(projKw())} and its wire has ${watts(S.proj.have || 0)} to spare.` });
   }
   if (S.scrapT != null && S.t - S.scrapT < JAM_SHOWN) {
     const cnt = {}; for (const b of lanes()) for (const it of b) if (it) cnt[it] = (cnt[it] || 0) + 1;
@@ -893,12 +914,13 @@ function statusOf(si) {
     : ` Burns coal: ${COAL_CRAFTS[m.type] === 1 ? 'one for each' : `one for every ${COAL_CRAFTS[m.type]}`} it makes.`;
   return what + stateHtml(m) + fuel;
 }
-// What the uplink is doing: sending, or stalled for want of power.
-const upNote = () => stalled() ? `<span class="bad">Stalled: it needs ${watts(upNeed())} and there is ${watts(S.proj.have || 0)} to spare.</span>` : `Sending ${bytes(upRate())}/s, which takes ${watts(upNeed())}.`;
+// What compression or the uplink is doing: working, or held up for want of power or circuits.
+const upNote = () => stalled() ? `<span class="bad">Stalled: it needs ${watts(projKw())} and there is ${watts(S.proj.have || 0)} to spare.</span>`
+  : S.proj.stage === COMP ? (compDry() ? '<span class="warn">Waiting for circuits.</span>' : `Taking ${watts(compNeed())}.`) : `Sending ${bytes(upRate())}/s, which takes ${watts(upNeed())}.`;
 function projNote() {
   const p = projInit(), m = S.slots[spaceAt()].m;
   return `Stage ${p.stage + 1}, ${STAGES[p.stage].name.toLowerCase()}: ${projCount()}.${p.hold ? ' <span class="warn">Paused.</span>'
-    : p.stage < BEAM ? '' : m.on ? ` ${upNote()}` : ' <span class="warn">Not connected to a wire.</span>'}`;
+    : p.stage < COMP ? '' : m.on ? ` ${upNote()}` : ' <span class="warn">Not connected to a wire.</span>'}`;
 }
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function stateHtml(m) {
@@ -1116,9 +1138,9 @@ function beltUse(si) {
 }
 // The power row of the card, for a machine on the wire or a battery: the kW it takes at full speed, then
 // the most the coal plants on its circuit can make + the most the sun and wind there can. The
-// special project's uplink lists what it needs just now. Null for the rest.
+// special project lists what it needs just now, in the stages that take power. Null for the rest.
 function powerUse(si) {
-  const m = S.slots[si].m, bat = !!m && m.type === 'battery', dish = !!m && m.type === 'space' && beaming();
+  const m = S.slots[si].m, bat = !!m && m.type === 'battery', dish = !!m && m.type === 'space' && powered();
   if (!bat && !dish && !(crafts(m) && (m.on || needsPower(m)))) return null;
   let coal = 0, free = 0;
   if (m.on) {
@@ -1130,7 +1152,7 @@ function powerUse(si) {
       else if (g.type === 'wind') free += WIND_KW * LVL[g.level];
     });
   }
-  const kw = dish ? Math.round(upNeed()) : Math.round((bat ? BAT_KW : DRAW_KW[m.type]) * LVL[m.level]);
+  const kw = dish ? Math.round(projKw()) : Math.round((bat ? BAT_KW : DRAW_KW[m.type]) * LVL[m.level]);
   return { dir: 'in', item: 'power', kw, coal: Math.round(coal), free: Math.round(free),
     level: m.state === 'nopower' || !(coal + free) || (dish && stalled()) ? 'bad' : crafts(m) && m.crafting && m.pf < 0.995 ? 'warn' : 'ink' };
 }
@@ -1358,6 +1380,13 @@ function drawSite(x, y, r) {
       if (on === n) { c.strokeStyle = '#f5f7fa'; c.lineWidth = 0.03; c.beginPath(); c.ellipse(0, dy - 0.02, 0.72, 0.07, 0, 0, 7); c.fillStyle = '#93a7b8'; c.fill(); c.stroke(); seg(-0.3, dy, 0, dy - 0.24, 0.3, dy); c.fillStyle = css.haz; c.beginPath(); c.arc(0, dy - 0.24, 0.05, 0, 7); c.fill(); }
     }
   }
+  if (st >= COMP) {                                      // compression: racks of computers either side, lit from the bottom up
+    const lit = (st === COMP ? f : 1) * 24;
+    for (let k = 0; k < 4; k++) {
+      const x0 = [-0.68, 0.54, -0.86, 0.72][k], y0 = gy - 0.34 + (k > 1 ? -0.06 : 0.04); c.fillStyle = '#2e3237'; c.fillRect(x0, y0, 0.14, 0.36);
+      for (let j = 0; j < 6; j++) { const on = k * 6 + j < lit; c.fillStyle = !on ? '#4a5058' : Math.sin(t * 6 + k * 2 + j * 1.7) > -0.6 ? '#62c98a' : '#2f6b49'; c.fillRect(x0 + 0.02, y0 + 0.31 - j * 0.055, 0.1, 0.03); }
+    }
+  }
   for (let i = 0, n = Math.min(9, p.worlds || 0); i < n; i++) {      // the worlds sent so far, in an arc overhead
     const a = Math.PI * (1.5 + (i - (n - 1) / 2) * 0.09), wx = 0.9 * Math.cos(a), wy = 0.1 + Math.sin(a);
     c.fillStyle = '#3f86c9'; c.beginPath(); c.arc(wx, wy, 0.07, 0, 7); c.fill(); c.fillStyle = '#74d391'; c.beginPath(); c.ellipse(wx - 0.02, wy - 0.01, 0.03, 0.045, 0.5, 0, 7); c.fill();
@@ -1370,7 +1399,7 @@ const TAU2 = Math.PI * 2, beamNow = () => { const sl = S.slots[spaceAt()]; retur
 function siteText() {
   const p = S.proj;
   return [`STAGE ${p.stage + 1}: ${STAGES[p.stage].name.toUpperCase()}`, (p.hold ? 'Paused. ' : '') + projCount(),
-    p.stage !== BEAM || p.hold ? '' : stalled() ? `Stalled: needs ${watts(upNeed())}, has ${watts(p.have || 0)}` : `${bytes(upRate())}/s, ${watts(upNeed())}`];
+    p.stage < COMP || p.hold ? '' : stalled() ? `Stalled: needs ${watts(projKw())}, has ${watts(p.have || 0)}` : p.stage === COMP ? (compDry() ? 'Waiting for circuits' : watts(compNeed())) : `${bytes(upRate())}/s, ${watts(upNeed())}`];
 }
 // On the map: the site, its caption, and each delivery on its way over from the special project area. Too cramped, only the building's status line tells.
 function drawMapSite(g, plots) {
@@ -2479,5 +2508,5 @@ if (typeof document !== 'undefined') {
   const hot = window.claude && window.claude.hot;
   if (hot && hot.ready) hot.ready(d => boot(fresh ? null : d)); else boot(fresh ? null : hot && hot.data);
 } else {
-  module.exports = { STAGES, PROJ_UNLOCK, spaceAt, UP_TIME, WORLD_B, upSent, upRate, upNeed, bytes, watts, stalled, nets, goodS, TYPE, K, runLoad, runsAt, connectLock, wireLock, statusLine, ACH, achCheck, achRebase, get player() { return player; }, set player(p) { player = p; }, beltUse, wireRuns, quotaNow, init() { S = newGame(); return S; }, load(d) { S = d; powerMigrate(); return S; }, get S() { return S; }, nets, gridStep, powerOpts, statusOf, todos, bldGroups, bldRow, extend, wireAhead, connectHere, inCap, wouldUse, wouldStarve, mk, price, RECIPES, ITEMS, ORDERS, orderAt, storeCap, ui, advance, choose, menu, todos, advise, sel, SPACING };
+  module.exports = { STAGES, SCAN, COMP, BEAM, COMP_TIME, compNeed, compFlops, flops, PROJ_UNLOCK, spaceAt, UP_TIME, WORLD_B, upSent, upRate, upNeed, bytes, watts, stalled, nets, goodS, TYPE, K, runLoad, runsAt, connectLock, wireLock, statusLine, ACH, achCheck, achRebase, get player() { return player; }, set player(p) { player = p; }, beltUse, wireRuns, quotaNow, init() { S = newGame(); return S; }, load(d) { S = d; powerMigrate(); return S; }, get S() { return S; }, nets, gridStep, powerOpts, statusOf, todos, bldGroups, bldRow, extend, wireAhead, connectHere, inCap, wouldUse, wouldStarve, mk, price, RECIPES, ITEMS, ORDERS, orderAt, storeCap, ui, advance, choose, menu, todos, advise, sel, SPACING };
 }

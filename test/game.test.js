@@ -127,7 +127,7 @@ test('the loop extends to 52 plots and no further, and that is a good save', () 
   assert.equal(game.ACH.find(a => a.id === 'loop').need, 52);
 });
 
-test('a special project area, open from order 11, builds the dish in stages scans for 3 laps, and sends a world at a time', () => {
+test('a special project area, open from order 11, builds the dish in stages scans for 2 laps, compresses, and sends a world at a time', () => {
   const game = loadGame(), { init, orderAt, mk, menu, choose, advance, ui, STAGES } = game, S = init(), P = 3;
   const find = re => { for (let pg = 0; pg < 3; pg++) { ui.pg = pg; const i = menu().opts.findIndex(o => o && re.test(o.label)); if (i >= 0) return i; } return -1; };
   const at = (p, sub = null) => { S.pos = p * game.SPACING; ui.sub = sub; ui.pg = 0; };
@@ -150,10 +150,28 @@ test('a special project area, open from order 11, builds the dish in stages scan
   });
   assert.equal(S.proj.stage, 3); S.belt.fill(null);
   const L = S.slots.length * game.SPACING, walk = m => { let left = m / (S.mph * 0.44704 * (S.dir > 0 ? 1 : 0.75)); for (; left > 0; left -= 0.5) advance(0.5); };
-  S.mph = 6; walk(2 * L); assert.ok(Math.abs(S.proj.laps - 2) < 0.02);
-  S.dir = -1; walk(L); assert.ok(Math.abs(S.proj.laps - 1) < 0.03); S.dir = 1;           // turning back undoes it
-  walk(1.9 * L); assert.equal(S.proj.stage, 3); walk(0.2 * L); assert.equal(S.proj.stage, 4);
+  S.mph = 6; walk(1.5 * L); assert.ok(Math.abs(S.proj.laps - 1.5) < 0.02);
+  S.dir = -1; walk(L); assert.ok(Math.abs(S.proj.laps - 0.5) < 0.03); S.dir = 1;           // turning back undoes it
+  walk(1.4 * L); assert.equal(S.proj.stage, 3); walk(0.2 * L); assert.equal(S.proj.stage, game.COMP);
   assert.equal(good(copy(S)), true);
+  // compression: 6 s of work for each circuit, more power as it goes, and nothing used while it has no circuits or too little power
+  const hold = S.slots.map(sl => sl.m); S.slots.forEach(sl => { if (sl.m && sl.m.type !== 'space' && sl.m.type !== 'hq') sl.m = null; }); S.belt.fill(null);
+  const feed = n => { for (let k = 0; k < n; k++) { S.belt.fill(null); S.belt[P * 4 - 1] = 'circuit'; for (let q = 0; q < 6; q++) advance(0.1); } S.belt.fill(null); };
+  assert.equal(game.flops(game.compFlops()), '1.0 KFLOPS'); assert.equal(Math.round(game.compNeed()), 10);
+  feed(2); assert.equal(S.proj.got.circuit, 2); assert.equal(S.proj.up, 0);                    // on no wire
+  S.slots[4].m = mk('battery'); S.slots[4].m.level = 3; S.slots[4].m.store = 9000; S.slots[P].w = true; S.slots[P].m.on = true;
+  for (let k = 0; k < 40; k++) advance(0.5);
+  assert.ok(Math.abs(S.proj.up - 12) < 0.01, String(S.proj.up)); assert.equal(game.stalled(), false); assert.match(game.statusOf(P), /Waiting for circuits/);
+  const kept = S.slots[4].m.store; for (let k = 0; k < 10; k++) advance(0.5); assert.equal(S.slots[4].m.store, kept);
+  for (let g = 0; g < 9; g++) { feed(10); assert.ok(S.proj.stage === game.COMP); }
+  assert.equal(S.proj.got.circuit, 80);                                                       // and no more than it needs
+  for (let k = 0; k < 1500; k++) { S.slots[4].m.store = 9000; advance(0.5); }
+  assert.ok(game.stalled()); assert.ok(Math.abs(game.compNeed() - 375) < 5); assert.match(game.statusOf(P), /Stalled/);     // one battery gives 375 kW
+  assert.equal(good(copy(S)), true);
+  for (const i of [5, 6]) { S.slots[i].m = mk('battery'); S.slots[i].m.level = 3; S.slots[i - 1].w = true; }
+  for (let k = 0; k < 1500 && S.proj.stage === game.COMP; k++) { for (const i of [4, 5, 6]) S.slots[i].m.store = 9000; advance(0.5); }
+  assert.equal(S.proj.stage, game.BEAM); assert.equal(S.proj.up < 1, true);
+  hold.forEach((m, i) => { S.slots[i].m = m; }); S.slots.forEach(sl => { sl.w = false; }); S.slots[P].m.on = false; S.proj.up = 0; S.proj.wait = 0; S.belt.fill(null);
   // the uplink: nothing without a wire, then 1 KB/s, stalling for want of power
   advance(1); assert.equal(S.proj.up, 0); assert.equal(Math.round(game.upRate()), 1000); assert.equal(Math.round(game.upNeed()), 10);
   S.slots.forEach(sl => { if (sl.m && sl.m.type === 'mine') sl.m = null; });
@@ -173,12 +191,19 @@ test('a special project area, open from order 11, builds the dish in stages scan
   more(8); advance(1); assert.equal(S.proj.worlds, 0); assert.ok(game.stalled());
   while (S.slots.length < 40) game.extend(); { const q = S.slots.findIndex(sl => sl.m && sl.m.type === 'space'); for (let i = 1; i <= 27; i++) { const sl = S.slots[(q + i) % 40]; if (sl.m && sl.m.type === 'hq') continue; sl.m = mk('battery'); sl.m.level = 3; sl.m.store = 9000; } S.slots.forEach(sl => { sl.w = true; }); }
   const a = game.ACH.find(x => x.id === 'space'); assert.equal(a.have(), 0); S.proj.wait = 0; for (let k = 0; k < 5; k++) advance(1);
-  assert.equal(S.proj.worlds, 1); assert.equal(a.have(), 1); assert.equal(S.proj.stage, 4); assert.ok(S.proj.up < 5); assert.equal(good(copy(S)), true);
+  assert.equal(S.proj.worlds, 1); assert.equal(a.have(), 1); assert.equal(S.proj.stage, game.BEAM); assert.ok(S.proj.up < 5); assert.equal(good(copy(S)), true);
   for (const spoil of [q => { q.proj.stage = 9; }, q => { q.proj.got = null; }, q => { q.proj.sent = 'x'; }]) { const q = copy(S); spoil(q); assert.equal(good(q), false); }
 });
 
+test('a special project from when it had five stages carries on where it was', () => {
+  const game = loadGame(), old = (stage, got, up = 0) => { const S = game.init(); S.proj = { stage, got, laps: 0, up, worlds: 1, hold: false }; const c = copy(S); assert.equal(good(c), true); game.load(c); game.load(c); return c.proj; };
+  assert.deepEqual(old(2, { circuit: 40 }).got, { motor: 40 });
+  const p = old(4, {}, 700); assert.equal(p.stage, game.BEAM); assert.equal(p.up, 700); assert.equal(p.worlds, 1);
+  assert.equal(old(3, {}).stage, game.SCAN);
+});
+
 test('nothing gives the special project away before a player sees it', () => {
-  const told = /radar|dish|satellite|microwave|petabyte|into space|neural|connectome|uplink|zettabyte|\bZB\b|space (center|project|beam)|scaffold/i, read = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+  const told = /radar|dish|satellite|microwave|petabyte|into space|neural|connectome|uplink|zettabyte|\bZB\b|space (center|project|beam)|scaffold|compression|flops/i, read = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
   for (const f of ['index.html', 'play/index.html', 'rules/index.html', 'about/index.html']) assert.doesNotMatch(read(f), told, f);
   const game = loadGame(), S = game.init(), P = 3, a = game.ACH.find(x => x.id === 'space');
   assert.doesNotMatch(a.name + a.what + game.TYPE.space, told); assert.equal(a.name, 'Special project (1 world)');
