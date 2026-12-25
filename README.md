@@ -41,6 +41,7 @@ The game is a page and three scripts, with no build step.
 | `api/auth/`, `api/_lib/auth.js` | Sign-in. No user database: the player's provider and id are in an encrypted cookie. Signing out also marks that sign-in as ended in the store (`ended/`), so copies of the cookie stop working |
 | `vercel.json` | The security headers sent with every page. The local server sends the same ones |
 | `dev/server.js` | A local stand-in for the site, with saves kept in memory |
+| `dev/sim.js` | A bot that plays many games to compare how hard the random layouts are: `node dev/sim.js` |
 | `test/` | Tests for the save API and sign-in |
 
 ```

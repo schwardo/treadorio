@@ -3,8 +3,9 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import '../play/check.js';
 
-export function loadGame() {
+// `edit` may change the script first (dev/sim.js leaves a part out).
+export function loadGame(edit = src => src) {
   const src = readFileSync(new URL('../play/game.js', import.meta.url), 'utf8'), mod = { exports: {} };
-  new Function('module', 'require', src)(mod, createRequire(import.meta.url));
+  new Function('module', 'require', edit(src))(mod, createRequire(import.meta.url));
   return mod.exports;
 }
