@@ -90,13 +90,42 @@ function orderAt(idx) {
 function mk(type, recipe) {
   return { type, level: 1, recipe: recipe || null, inb: {}, outb: 0, prog: 0, crafting: false, bad: 0, state: 'idle', miss: '', stock: 0, on: POWER.includes(type) };
 }
-function newGame() {
+/* ---------- what differs from game to game ----------
+   Each new game gets a seed (S.seed), which places the starting deposits, deals out what each loop
+   extension adds and shifts the wind. Everything else is the same every time, and so are the totals:
+   the shuffle moves deposits about but never adds or drops one, so no game is short of anything. A
+   game from before seeds has none and keeps the one fixed layout and wind it began with. */
+const newSeed = () => 1 + Math.floor(Math.random() * 2147483646);
+// Random numbers from 0 to 1 that depend only on the seed and what they are for.
+function dice(seed, use) {
+  let a = (seed ^ Math.imul(use + 1, 0x9E3779B1)) >>> 0;
+  return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function shuffled(list, roll) {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(roll() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+const DICE = { start: 0, wind: 1, pair: 1000, spots: 2000 };       // what dice() is for; pair and spots are counted up from there
+// The deposits on the four plots of extension k (0 for the first), as [item, amount] or null. Each is
+// 20 bigger for each extension before it. They come in pairs of extensions: iron in both, coal and
+// copper once each, and stone in the second. A seed moves coal or copper (never both) to the second in
+// some pairs, at the size it would have had, and shuffles which plot gets what.
+function extDeposits(k, seed) {
+  const pair = k - k % 2, late = seed ? [null, 'coal', 'cuore'][Math.floor(dice(seed, DICE.pair + pair)() * 3)] : null, here = it => (it === late) === (k % 2 === 1);
+  const four = [here('coal') ? ['coal', 200 + 20 * pair] : null, ['ore', 120 + 20 * k], k % 2 ? ['stone', 100 + 20 * k] : null, here('cuore') ? ['cuore', 100 + 20 * pair] : null];
+  return seed ? shuffled(four, dice(seed, DICE.spots + k)) : four;
+}
+function newGame(seed) {
   const slots = [];
   for (let i = 0; i < 12; i++) slots.push({ terrain: null, amount: 0, prospects: 0, m: null });
   const dep = (i, t, a) => { slots[i].terrain = t; slots[i].amount = a; };
-  dep(1, 'coal', 500); dep(2, 'ore', 80); dep(5, 'cuore', 80); dep(8, 'ore', 80); dep(10, 'cuore', 60);
+  dep(1, 'coal', 500); dep(2, 'ore', 80);
+  // The coal and iron mines by the depot are always there, so every game opens the same way.
+  const at = seed ? shuffled([3, 4, 5, 6, 7, 8, 9, 10, 11], dice(seed, DICE.start)) : [5, 8, 10];
+  dep(at[0], 'cuore', 80); dep(at[1], 'ore', 80); dep(at[2], 'cuore', 60);
   slots[0].m = mk('hq'); slots[1].m = mk('mine'); slots[2].m = mk('mine');
-  return { v: 1, slots, belt: Array(12 * K).fill(null), beltT: 0, pos: 0, dir: 1, credits: 100,
+  return { v: 1, ...(seed ? { seed } : {}), slots, belt: Array(12 * K).fill(null), beltT: 0, pos: 0, dir: 1, credits: 100,
     walked: 0, walkAcc: 0, t: 0, order: orderAt(0), ext: 0, mph: 3, incline: 0, payAcc: 0, scrapped: 0, unl: { store: false, market: false }, pw: 1 };
 }
 
@@ -127,7 +156,12 @@ const peakKw = sl => sl.m.type === 'geo' ? GEO_KW * depthOf(sl) : { plant: PLANT
 const batCap = m => BAT_KJ * m.level;
 // Sunlight follows an 8-minute day of walking; the wind rises and falls on its own.
 const sunNow = t => Math.max(0, Math.sin(2 * Math.PI * t / DAY));
-const windNow = t => Math.max(0, Math.min(1, 0.55 + 0.3 * Math.sin(t / 23) + 0.25 * Math.sin(t / 61 + 2)));
+let gusts = { seed: 0, a: 0, b: 0 };      // where in its two waves the wind starts, which the seed decides
+function windNow(t) {
+  const seed = S && S.seed || 0;
+  if (gusts.seed !== seed) { const roll = dice(seed, DICE.wind); gusts = seed ? { seed, a: roll() * 2 * Math.PI, b: roll() * 2 * Math.PI } : { seed, a: 0, b: 0 }; }
+  return Math.max(0, Math.min(1, 0.55 + 0.3 * Math.sin(t / 23 + gusts.a) + 0.25 * Math.sin(t / 61 + 2 + gusts.b)));
+}
 // How many of an item a building keeps on hand, taking it off the belt until it has that many.
 function inCap(m, it) {
   if (!m || passive(m) || takesSpare(m) || m.type === 'mine') return 0;
@@ -749,7 +783,7 @@ function setRecipe(m, r) { m.recipe = r; if (needsPower(m)) m.on = true; m.inb =
 // the loop). Buildings keep their order; each gap gets K empty belt cells, and the walker is
 // carried along so they stay beside the same plot.
 function extend() {
-  const k = S.ext++, fold = cv ? geom().k : 0;
+  const k = S.ext++, fold = cv ? geom().k : 0, deposits = extDeposits(k, S.seed);
   for (let j = 0; j < 4; j++) {
     const N = S.slots.length, open = []; S.slots.forEach((sl, p) => { if (!sl.m) open.push(p); });
     let best = N - 1, bestScore = -1;
@@ -759,11 +793,7 @@ function extend() {
       if (score > bestScore) { bestScore = score; best = i; }
     }
     const plot = { terrain: null, amount: 0, prospects: 0, m: null, w: !!S.slots[best].w };   // a wire across the gap carries on through it
-    // every deposit is 20 bigger for each extension before it
-    if (j === 0 && k % 2 === 0) { plot.terrain = 'coal'; plot.amount = 200 + 20 * k; }
-    if (j === 1) { plot.terrain = 'ore'; plot.amount = 120 + 20 * k; }
-    if (j === 3 && k % 2 === 0) { plot.terrain = 'cuore'; plot.amount = 100 + 20 * k; }
-    if (j === 2 && k % 2 === 1 && S.order.idx >= unlockOf('stone')) { plot.terrain = 'stone'; plot.amount = 100 + 20 * k; }
+    const d = deposits[j]; if (d && (d[0] !== 'stone' || S.order.idx >= unlockOf('stone'))) [plot.terrain, plot.amount] = d;
     S.slots.splice(best + 1, 0, plot);
     for (const b of lanes()) b.splice((best + 1) * K, 0, ...Array(K).fill(null));
     if (S.pos >= (best + 0.5) * SPACING) S.pos += SPACING;
@@ -2173,7 +2203,7 @@ function home(why) { cloud.ready = false; cloud.game = null; location.replace('.
 // Start a game of its own in the account. It is saved there once there is some walking in it.
 function gameNew() {
   cloud.game = Array.from(crypto.getRandomValues(new Uint8Array(10)), x => 'abcdefghijklmnopqrstuvwxyz234567'[x & 31]).join('');
-  cloud.at = null; cloud.sent = ''; swap(newGame()); save(); cloudLink();
+  cloud.at = null; cloud.sent = ''; swap(newGame(newSeed())); save(); cloudLink();
 }
 // Who this browser was last signed in as, so the page can open on their factory before the server answers.
 function playerHint() { try { const p = JSON.parse(localStorage.getItem(PLAYER_KEY)); return ONLINE && p && p.id ? p : null; } catch (e) { return null; } }
@@ -2182,7 +2212,7 @@ function playerSet(p) {
   player = p && { id: p.id, name: p.name, provider: p.provider, ach: achClean(d && d.ach) };
   cloud.at = d && typeof d.at === 'number' ? d.at : null;
   try { if (p) localStorage.setItem(PLAYER_KEY, JSON.stringify({ id: p.id, name: p.name, provider: p.provider })); else localStorage.removeItem(PLAYER_KEY); } catch (e) {}
-  return d ? d.S : p ? newGame() : load() || newGame();
+  return d ? d.S : p ? newGame(newSeed()) : load() || newGame(newSeed());
 }
 // BRING is set as a sign-in starts from the game, so that the page knows on return to take the
 // factory being played along. TAKEN is the signed-out factory last copied, for whom, and the game
@@ -2400,7 +2430,7 @@ function awake() {
 // On a touchscreen the prompt names the Walk button instead of the Space key.
 const STOP_MSG = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches ? 'Stopped. Tap Walk to start.' : 'Stopped. Press Space to walk.';
 function boot(saved) {
-  S = goodS(saved) ? saved : player ? playerSet(player) : load() || newGame();
+  S = goodS(saved) ? saved : player ? playerSet(player) : load() || newGame(newSeed());
   powerMigrate();
   cv = $('cv'); ctx = cv.getContext('2d');
   const cs = getComputedStyle(document.documentElement);
@@ -2474,7 +2504,7 @@ function boot(saved) {
   $('goalsBtn').addEventListener('click', () => { togglePage('goals'); $('goalsBtn').blur(); });
   // Only for a copy of the page away from the site, which has no landing page to start a new game from.
   $('reset').addEventListener('click', () => {
-    if (Date.now() - ui.armed < 4000) { swap(newGame()); ui.armed = 0; save(); $('reset').textContent = 'New factory'; }
+    if (Date.now() - ui.armed < 4000) { swap(newGame(newSeed())); ui.armed = 0; save(); $('reset').textContent = 'New factory'; }
     else { ui.armed = Date.now(); $('reset').textContent = 'Click again to wipe this factory'; setTimeout(() => { $('reset').textContent = 'New factory'; }, 4000); }
     $('reset').blur();
   });
@@ -2517,5 +2547,5 @@ if (typeof document !== 'undefined') {
   const hot = window.claude && window.claude.hot;
   if (hot && hot.ready) hot.ready(d => boot(fresh ? null : d)); else boot(fresh ? null : hot && hot.data);
 } else {
-  module.exports = { STAGES, SCAN, COMP, BEAM, COMP_TIME, compNeed, compFlops, flops, PROJ_UNLOCK, spaceAt, UP_TIME, WORLD_B, upSent, upRate, upNeed, bytes, watts, stalled, nets, goodS, TYPE, K, runLoad, runsAt, connectLock, wireLock, statusLine, ACH, achCheck, achRebase, get player() { return player; }, set player(p) { player = p; }, beltUse, wireRuns, quotaNow, init() { S = newGame(); return S; }, load(d) { S = d; powerMigrate(); return S; }, get S() { return S; }, nets, gridStep, powerOpts, statusOf, todos, bldGroups, bldRow, extend, wireAhead, connectHere, inCap, wouldUse, wouldStarve, mk, price, RECIPES, ITEMS, ORDERS, orderAt, storeCap, ui, advance, choose, menu, todos, advise, sel, SPACING };
+  module.exports = { STAGES, SCAN, COMP, BEAM, COMP_TIME, compNeed, compFlops, flops, PROJ_UNLOCK, spaceAt, UP_TIME, WORLD_B, upSent, upRate, upNeed, bytes, watts, stalled, nets, goodS, TYPE, K, runLoad, runsAt, connectLock, wireLock, statusLine, ACH, achCheck, achRebase, get player() { return player; }, set player(p) { player = p; }, beltUse, wireRuns, quotaNow, init(seed) { S = newGame(seed); return S; }, windNow, load(d) { S = d; powerMigrate(); return S; }, get S() { return S; }, nets, gridStep, powerOpts, statusOf, todos, bldGroups, bldRow, extend, wireAhead, connectHere, inCap, wouldUse, wouldStarve, mk, price, RECIPES, ITEMS, ORDERS, orderAt, storeCap, ui, advance, choose, menu, todos, advise, sel, SPACING };
 }

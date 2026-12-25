@@ -49,6 +49,7 @@
       && obj(o) && whole(o.idx, 0, 1000) && num(o.have, 0) && num(o.need, 1) && num(o.reward, 0) && MADE.includes(o.item)
       && num(S.mph, 0.1, 20) && (S.dir === 1 || S.dir === -1) && num(S.pos, 0, 1e4)
       && num(S.beltT, 0, 10) && maybe(S.payAcc, v => num(v, 0, 100)) && maybe(S.incline, v => num(v, 0, 100))   // counted down one step at a time
+      && maybe(S.seed, v => whole(v, 1, 2147483647))
       && num(S.credits) && num(S.walked, 0) && num(S.t, 0) && whole(S.ext, 0, 1000) && maybe(S.qlvl, v => num(v, -100, 100))
       && nums(S, ['scrapped', 'soldFor', 'exported', 'scrapT', 'scrapRun'])
       && maybe(S.view, text) && maybe(S.back, text) && maybe(S.unl, obj) && maybe(S.scrapBy, counts)

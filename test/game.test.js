@@ -30,7 +30,7 @@ test('saves from older versions, which lack some fields, are good', () => {
 for (const seed of [1, 2, 3]) test('any factory the game can get to is a good save, run ' + seed, () => {
   const { init, choose, advance, menu, mk, orderAt, wireAhead, connectHere, extend, ui } = loadGame();
   let x = seed * 7919; const rnd = n => (x = (x * 48271) % 2147483647) % n;
-  const game = init(), made = { smelter: 'plate', assembler: 'gear', mill: 'steel', store: 'gear', market: 'wire' };
+  const game = init(seed), made = { smelter: 'plate', assembler: 'gear', mill: 'steel', store: 'gear', market: 'wire' };
   game.credits = 1e7; game.order = orderAt(12); game.unl = { store: true, market: true }; game.incline = 5; game.mph = 6;
   extend();                                                    // there are more kinds of building than plots to start with
   check.TYPES.filter(type => type !== 'hq').forEach((type, i) => { game.slots[i + 1].m = mk(type, made[type]); if (type === 'mine') game.slots[i + 1].terrain = 'ore'; });   // one of everything to begin with
@@ -136,6 +136,29 @@ test('a geothermal generator goes on a bare deposit that was prospected deeper, 
   assert.deepEqual(beltUse(P), [{ dir: 'out', item: 'power', made: 60, peak: 60, level: 'ink' }]);
   assert.equal(beltUse(P + 1).find(r => r.item === 'power').free, 60); assert.match(game.statusOf(P), /Up to 60 kW/);
   at('demo'); choose(0); at(); assert.ok(find(/Build a mine/) >= 0); assert.equal(sl.prospects, 3);
+});
+
+test('a seed moves the deposits and the wind, the same way each time, and never changes the totals', () => {
+  const game = loadGame(), layout = S => S.slots.map(sl => (sl.terrain || '-') + sl.amount).join(' ');
+  const totals = S => { const t = {}; for (const sl of S.slots) if (sl.terrain) t[sl.terrain] = (t[sl.terrain] || 0) + sl.amount; return t; };
+  const play = seed => {
+    const S = game.init(seed), out = { start: layout(S), totals: [totals(S)], ore: [], wind: [] }; S.order = game.orderAt(6);
+    assert.deepEqual(S.slots.slice(0, 3).map(sl => [sl.terrain, sl.amount, sl.m.type]), [[null, 0, 'hq'], ['coal', 500, 'mine'], ['ore', 80, 'mine']]);
+    for (let t = 0; t < 40000; t += 7) out.wind.push(game.windNow(t));
+    for (let k = 0; k < 10; k++) { const was = totals(S).ore; game.extend(); out.ore.push(totals(S).ore - was); if (k % 2) out.totals.push(totals(S)); }
+    assert.equal(good(copy(S)), true); out.end = layout(S); return out;
+  };
+  const old = play(), mean = a => a.reduce((x, y) => x + y) / a.length, starts = new Set(), ends = new Set();
+  assert.equal(old.start, '-0 coal500 ore80 -0 -0 cuore80 -0 -0 ore80 -0 cuore60 -0');      // as it was before seeds
+  for (let seed = 1; seed <= 60; seed++) {
+    const a = play(seed); assert.deepEqual(a, play(seed));
+    assert.deepEqual(a.totals, old.totals); assert.deepEqual(a.ore, old.ore);
+    assert.ok(Math.abs(mean(a.wind) - mean(old.wind)) < 0.01); assert.notDeepEqual(a.wind, old.wind);
+    starts.add(a.start); ends.add(a.end);
+  }
+  assert.ok(starts.size > 45, String(starts.size)); assert.equal(ends.size, 60);
+  for (const seed of [undefined, 1, 2, 3]) { const S = game.init(seed); game.extend(); game.extend(); assert.deepEqual(totals(S), { coal: 700, ore: 420, cuore: 240 }); }     // at order 1, all but stone
+  for (const bad of [0, -1, 1.5, 'x', 1e12]) { const S = copy(game.init()); S.seed = bad; assert.equal(good(S), false); }
 });
 
 test('the loop extends to 52 plots and no further, and that is a good save', () => {
