@@ -122,6 +122,13 @@ globalThis.treadorioTiles = (() => {
       else for (const [x, y] of [[20, 14], [44, 26], [66, 10], [84, 24]]) k.disc(PALE, x, y, 2.2);
       k.rect(METAL, 46, 50, 8, 24); k.turned(50, 52, day ? (t - .5) * .8 : 0, () => { k.rect(PALE, -40, -10, 80, 20); for (let i = 0; i < 4; i++) k.rect('#1d4fa0', -37 + i * 19, -7, 16.5, 14); });
     } },
+    geo: { ground: EARTH, draw(k, v) {                                       // a well down to hot rock, steam rising from the top
+      k.rect('#2d4a5e', 0, 0, 100, 34); k.rect('#46382a', 0, 50, 100, 26); k.rect(v.w ? HOT : '#7a3a22', 0, 66, 100, 10);
+      if (v.w) { k.smoke(30, 16, v.a, 9, 14); for (let i = 0; i < 4; i++) k.disc(GLOW, 12 + i * 26, 71 + 2 * Math.sin(v.a * 3 + i * 2), 3); }
+      k.rect(INK, 24, 14, 12, 56); k.rect(PALE, 26, 14, 8, 54);
+      if (v.w) for (let i = 0; i < 3; i++) k.rect(HOT, 27, 62 - saw(v.a * .8 + i / 3) * 44, 6, 6);
+      k.rect('#77848c', 40, 18, 50, 20); k.rect('#929fa7', 38, 14, 54, 6); k.rect(IRON, 34, 24, 8, 6); k.bolt(v.w ? HAZ : JOINT, 66, 40, 16);
+    } },
     battery: { draw(k, v) {                                                  // an upright cell with five charge bars
       k.rect(PALE, 40, 5, 20, 9); k.round(PALE, 25, 12, 50, 64, 6); k.rect(DEEP, 31, 18, 38, 52);
       const n = v.fill * 5; for (let i = 0; i < 5; i++) if (i < n) { k.c.globalAlpha = i + 1 > n && v.w ? .4 + .6 * tri(v.a) : 1; k.rect(HAZ, 33, 61 - i * 10, 34, 8); } k.c.globalAlpha = 1;

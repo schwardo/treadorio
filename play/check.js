@@ -8,7 +8,7 @@
   const ITEMS = ['ore', 'coal', 'cuore', 'stone', 'plate', 'cuplate', 'brick', 'gear', 'wire', 'steel', 'circuit', 'motor', 'furnace', 'engine', 'generator', 'drill'];
   const ITEM_NAMES = ['iron ore', 'coal', 'copper ore', 'stone', 'iron plate', 'copper plate', 'brick', 'gear', 'wire', 'steel bar', 'circuit', 'motor', 'furnace', 'engine', 'generator', 'mining drill'];
   const MINED = ['ore', 'coal', 'cuore', 'stone'], MADE = ITEMS.filter(i => !MINED.includes(i));
-  const TYPES = ['mine', 'smelter', 'assembler', 'mill', 'store', 'market', 'hq', 'space', 'plant', 'solar', 'wind', 'battery'];
+  const TYPES = ['mine', 'smelter', 'assembler', 'mill', 'store', 'market', 'hq', 'space', 'plant', 'solar', 'wind', 'geo', 'battery'];
   const STATES = ['idle', 'working', 'starved', 'full', 'depleted', 'nopower', 'charging', 'off'];
   const ACH = ['order1', 'catalog', 'cycle1', 'cycle3', 'sell1', 'sell2', 'sell3', 'power10', 'export1', 'export2', 'ring', 'loop', 'lane3', 'walk5', 'walk26', 'space'];
 

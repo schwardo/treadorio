@@ -28,10 +28,11 @@ test('saves from older versions, which lack some fields, are good', () => {
 
 // A player pressing keys at random, rich enough to build everything: whatever they get to can be saved.
 for (const seed of [1, 2, 3]) test('any factory the game can get to is a good save, run ' + seed, () => {
-  const { init, choose, advance, menu, mk, orderAt, wireAhead, connectHere, ui } = loadGame();
+  const { init, choose, advance, menu, mk, orderAt, wireAhead, connectHere, extend, ui } = loadGame();
   let x = seed * 7919; const rnd = n => (x = (x * 48271) % 2147483647) % n;
   const game = init(), made = { smelter: 'plate', assembler: 'gear', mill: 'steel', store: 'gear', market: 'wire' };
   game.credits = 1e7; game.order = orderAt(12); game.unl = { store: true, market: true }; game.incline = 5; game.mph = 6;
+  extend();                                                    // there are more kinds of building than plots to start with
   check.TYPES.filter(type => type !== 'hq').forEach((type, i) => { game.slots[i + 1].m = mk(type, made[type]); if (type === 'mine') game.slots[i + 1].terrain = 'ore'; });   // one of everything to begin with
   for (let i = 0; i < 700; i++) {
     for (let j = 0; j < 3; j++) { const k = rnd(4), o = menu().opts[k]; if (o && !(o.sub === 'demo' && rnd(6))) choose(k); }
@@ -118,6 +119,23 @@ test('the card shows what a machine on the wire or a battery takes, and the most
   assert.deepEqual(beltUse(5), [{ dir: 'out', item: 'power', made: 0, peak: 60, level: 'warn' }]);
   S.slots[3].w = false;
   assert.equal(power(3).level, 'bad'); assert.equal(power(3).coal + power(3).free, 0);
+});
+
+test('a geothermal generator goes on a bare deposit that was prospected deeper, and always makes 20 kW for each time', () => {
+  const game = loadGame(), { init, mk, menu, choose, advance, beltUse } = game, S = init(), P = 2, sl = S.slots[P];
+  const at = sub => { S.pos = P * game.SPACING; game.ui.sub = sub || null; }, find = re => menu().opts.findIndex(o => re.test(o.label));
+  S.credits = 1e4; sl.terrain = 'ore'; sl.amount = 80; sl.m = null; at();
+  assert.equal(find(/Geothermal/), -1);                                   // never prospected
+  choose(find(/Build a mine/)); at(); for (let i = 0; i < 3; i++) { choose(find(/Prospect deeper/)); at(); }
+  assert.equal(find(/Geothermal/), -1);                                   // the mine is in the way
+  at('demo'); choose(0); sl.amount = 0; at(); assert.equal(menu().opts.length, 4);
+  const was = S.credits; choose(find(/Geothermal/)); assert.equal(sl.m.type, 'geo'); assert.equal(was - S.credits, 200);
+  at(); assert.equal(find(/Upgrade/), -1); assert.equal(good(copy(S)), true);
+  const next = S.slots[P + 1]; next.terrain = null; next.m = mk('battery'); sl.w = true;
+  for (const t of [120, 360, 400]) { S.t = t; next.m.store = 0; S.pos = 0; advance(0.1); advance(0.5); assert.equal(sl.m.kw, 60, 'at ' + t); }     // noon, midnight
+  assert.deepEqual(beltUse(P), [{ dir: 'out', item: 'power', made: 60, peak: 60, level: 'ink' }]);
+  assert.equal(beltUse(P + 1).find(r => r.item === 'power').free, 60); assert.match(game.statusOf(P), /Up to 60 kW/);
+  at('demo'); choose(0); at(); assert.ok(find(/Build a mine/) >= 0); assert.equal(sl.prospects, 3);
 });
 
 test('the loop extends to 52 plots and no further, and that is a good save', () => {

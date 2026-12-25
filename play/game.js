@@ -15,13 +15,13 @@ if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D
 /* ---------- rules ---------- */
 const SPACING = 20, K = 4, BELT_DT = 0.5, OUTCAP = 4, MAXSLOTS = 52, SAVE_KEY = 'treadline-v1'; // storage keys and the export marker keep the game's first name (Treadline) so existing saves still load
 const MINE_TIME = 6, LVL = [0, 1, 1.6, 2.5], UPMULT = [0, 0, 1.5, 3];
-const COST = { mine: 40, smelter: 50, assembler: 80, mill: 120, store: 60, market: 100, space: 5000, plant: 150, solar: 120, wind: 160, battery: 120 };
+const COST = { mine: 40, smelter: 50, assembler: 80, mill: 120, store: 60, market: 100, space: 5000, plant: 150, solar: 120, wind: 160, geo: 200, battery: 120 };
 // Prospecting deeper adds a flat amount, and each go at the same plot costs about 1.6 times the last ($5 steps):
 // $50, 80, 130, 205, 330...
 const PROSPECT = 80, prospectCost = n => Math.round(50 * Math.pow(1.6, n) / 5) * 5;
 const DIG_COST = 80, DIG_STONE = 100;   // turning an empty plot into a stone deposit
 const TYPE = { mine: 'mine', smelter: 'smelter', assembler: 'assembler', mill: 'steel mill', store: 'warehouse', market: 'market', hq: 'depot', space: 'special project area',
-  plant: 'coal power plant', solar: 'solar panel', wind: 'windmill', battery: 'battery' };
+  plant: 'coal power plant', solar: 'solar panel', wind: 'windmill', geo: 'geothermal generator', battery: 'battery' };
 const plural = (t, n) => n === 1 ? TYPE[t] : t === 'battery' ? 'batteries' : TYPE[t] + 's';
 const STORE_PER_LEVEL = 20, storeCap = m => STORE_PER_LEVEL * m.level;
 // A market pays half an item's value (the depot pays full value, for the order's item only) and
@@ -106,19 +106,24 @@ let S = null;
    Smelters, steel mills and assemblers burn coal, unless they are connected to a wire: then they
    run on power instead. Wires run between neighbouring plots (sl.w is the wire from a plot to the
    next one round the loop), and the plots they join make one network. Power comes from coal power
-   plants, solar panels and windmills on the network, and batteries store what is spare.
+   plants, solar panels, windmills and geothermal generators on the network, and batteries store
+   what is spare. A geothermal generator stands on a deposit that has been prospected deeper, and
+   makes GEO_KW for each time it was, day and night; it has no levels of its own.
    A coal through a plant runs about four smelter crafts, against one when a smelter burns it. */
-const POWER = ['plant', 'solar', 'wind', 'battery'];
+const POWER = ['plant', 'solar', 'wind', 'geo', 'battery'];
 const isGen = m => !!m && POWER.includes(m.type);
-const takesSpare = m => !!m && (m.type === 'hq' || m.type === 'space');      // on a wire, they take the sun and wind power left over
+const takesSpare = m => !!m && (m.type === 'hq' || m.type === 'space');      // on a wire, they take the sun, wind and geothermal power left over
 const crafts = m => !!m && (m.type === 'smelter' || m.type === 'assembler' || m.type === 'mill');
 const needsPower = m => crafts(m) && !!RECIPES[m.recipe] && !!RECIPES[m.recipe].power;   // a recipe that can only be made on power
 const burnsCoal = m => crafts(m) && !m.on && !needsPower(m);
 const DRAW_KW = { smelter: 90, mill: 120, assembler: 15 };     // while working, at level 1
 const COAL_CRAFTS = { smelter: 1, mill: 1, assembler: 2 };      // crafts per coal, burning it directly
-const PLANT_KW = 300, COAL_KJ = 2400, SOLAR_KW = 60, WIND_KW = 100, BAT_KJ = 3000, BAT_KW = 150, DAY = 480, WIRE_COST = 10;
+const PLANT_KW = 300, COAL_KJ = 2400, SOLAR_KW = 60, WIND_KW = 100, GEO_KW = 20, BAT_KJ = 3000, BAT_KW = 150, DAY = 480, WIRE_COST = 10;
 const POWER_UNLOCK = { plant: 2, battery: 3, solar: 4, wind: 5 };   // open from order (value + 1)
 const powerLock = t => S.order.idx >= POWER_UNLOCK[t] ? null : `Unlocks at order ${POWER_UNLOCK[t] + 1}`;
+const depthOf = sl => sl.prospects || 0;      // how many times a deposit has been prospected deeper
+// The most the power building on a plot can make (not for batteries).
+const peakKw = sl => sl.m.type === 'geo' ? GEO_KW * depthOf(sl) : { plant: PLANT_KW, solar: SOLAR_KW, wind: WIND_KW }[sl.m.type] * LVL[sl.m.level];
 const batCap = m => BAT_KJ * m.level;
 // Sunlight follows an 8-minute day of walking; the wind rises and falls on its own.
 const sunNow = t => Math.max(0, Math.sin(2 * Math.PI * t / DAY));
@@ -133,7 +138,7 @@ function inCap(m, it) {
 // How many it needs before it can go on.
 const needOf = (m, X) => (X === 'coal' && (m.type === 'plant' || burnsCoal(m)) ? 1 : 0) + (RECIPES[m.recipe] && RECIPES[m.recipe].in[X] || 0);
 // At most RUN_MAX machines drawing power on one stretch of wire. A stretch is a run of wires with no
-// power building (plant, solar panel, windmill or battery) in it: a power building ends one stretch
+// power building (plant, solar panel, windmill, geothermal generator or battery) in it: a power building ends one stretch
 // and starts the next, so it can serve a full stretch on either side. Only connected smelters, steel
 // mills and assemblers count, so a stretch can cross any number of empty plots, mines, warehouses and
 // markets, and extending the loop never breaks one. A stretch with too many (a power building was
@@ -205,8 +210,8 @@ function nets() {
   return net;
 }
 function pstats() { if (!S.pst) S.pst = { acc: 0, cur: {}, hist: [] }; return S.pst; }
-// One step of every network: demand is met from the sun and wind first, then plants, then
-// batteries; whatever the sun, wind and plants have spare charges the batteries. When there is
+// One step of every network: demand is met from the sun, wind and geothermal first, then plants, then
+// batteries; whatever those and the plants have spare charges the batteries. When there is
 // not enough, every machine on that network slows by the same share (m.pf).
 function gridStep(dt) {
   if (S.proj && spaceAt() >= 0 && !S.slots[spaceAt()].m.on) S.proj.wait = 0;
@@ -221,8 +226,9 @@ function gridStep(dt) {
     if (m.type === 'hq') gp.hq = m;
     else if (m.type === 'space') { if (powered()) gp.space = m; }
     else if (crafts(m)) gp.use.push(m);
-    else if (m.type === 'solar') gp.gen.push([m, SOLAR_KW * LVL[m.level] * sun]);
-    else if (m.type === 'wind') gp.gen.push([m, WIND_KW * LVL[m.level] * wind]);
+    else if (m.type === 'solar') gp.gen.push([m, peakKw(sl) * sun]);
+    else if (m.type === 'wind') gp.gen.push([m, peakKw(sl) * wind]);
+    else if (m.type === 'geo') gp.gen.push([m, peakKw(sl)]);
     else if (m.type === 'plant') gp.plants.push(m);
     else gp.bats.push(m);
   });
@@ -243,7 +249,7 @@ function gridStep(dt) {
     if (gp.space) { gp.space.kw = -up; add('u:beam', up); }
     const charge = upB > 0 ? 0 : Math.min(Bin, R - fromR - upR + P - fromP - upP), chargeR = Math.min(charge, R - fromR - upR), chargeP = charge - chargeR;
     gp.use.forEach((m, k) => { m.pf = frac; m.kw = -want[k] * frac; add('u:' + m.type, want[k] * frac); });
-    // a connected depot takes the sun and wind left over after that; coal is never burned for it
+    // a connected depot takes the sun, wind and geothermal left over after that; coal is never burned for it
     const exp = gp.hq ? R - fromR - upR - chargeR : 0;
     if (gp.hq) { gp.hq.kw = -exp; S.exported = (S.exported || 0) + exp * dt; add('u:hq', exp); }
     const rUsed = R ? (fromR + upR + chargeR + exp) / R : 0;
@@ -311,7 +317,7 @@ function connectHere() {
   if (needsPower(m) && m.on) { flash(`${cap(pl(m.recipe))} can only be made on power, so this ${TYPE[m.type]} stays on the wire.`); return; }
   if (crafts(m) && connectLock(sel())) { flash(connectLock(sel()) + '.'); return; }
   m.on = !m.on;
-  flash(takesSpare(m) ? (m.on ? `Connected. The ${TYPE[m.type]} ${m.type === 'space' ? 'can take power from its wire when the project needs it' : 'takes spare sun and wind power from its wire'}.` : `Disconnected. The ${TYPE[m.type]} takes no more power.`) : crafts(m) ? (m.on ? `Connected. This ${TYPE[m.type]} now runs on power, not coal.` : `Disconnected. This ${TYPE[m.type]} burns coal again.`)
+  flash(takesSpare(m) ? (m.on ? `Connected. The ${TYPE[m.type]} ${m.type === 'space' ? 'can take power from its wire when the project needs it' : 'takes spare sun, wind and geothermal power from its wire'}.` : `Disconnected. The ${TYPE[m.type]} takes no more power.`) : crafts(m) ? (m.on ? `Connected. This ${TYPE[m.type]} now runs on power, not coal.` : `Disconnected. This ${TYPE[m.type]} burns coal again.`)
     : m.on ? `Connected. This ${TYPE[m.type]} feeds the wire.` : `Disconnected. This ${TYPE[m.type]} no longer feeds the wire.`);
   save();
 }
@@ -353,7 +359,7 @@ function unlocks() {
    all of them capacity climbs from COMP_F0 to COMP_F1 FLOPS and the power it needs from COMP_KW0 to COMP_KW1, both by
    the same share every second. Short of circuits it waits and uses nothing. The last sends WORLD_B bytes, starting at 1 KB/s and speeding up by the same share every
    second (UP_TIME seconds in all), and the power it needs climbs the same way from UP_KW0 to UP_KW1. Both
-   take what the machines leave of the sun, wind, coal plants and batteries on its wire; with less than they need they
+   take what the machines leave of the sun, wind, geothermal, coal plants and batteries on its wire; with less than they need they
    stall, doing nothing and using nothing, and look again every UP_RETRY seconds. Sent, that is one world,
    and the last stage begins again. S.proj: { stage, got: item -> how many this stage, laps, up: seconds of
    compressing, or of sending in this world, so far, worlds, hold: paused, wait: seconds until it looks again, have: kW it found,
@@ -826,7 +832,8 @@ function menu() {
     if (sl.terrain && ui.sub !== 'cover') return { title: `Plot ${si + 1}: ${ITEMS[sl.terrain].name} deposit`, opts: [
       opt(`Build a mine <small>Digs ${sl.amount} ${ITEMS[sl.terrain].name}</small>`, COST.mine, () => { sl.m = mk('mine'); }),
       { label: 'Build something else&hellip; <small>Over the deposit, which stays in the ground</small>', cost: 0, sub: 'cover' },
-      { label: 'Power&hellip; <small>Power plant, battery, solar, wind, wires</small>', cost: 0, sub: 'power' } ] };
+      { label: 'Power&hellip; <small>Power plant, battery, solar, wind, wires</small>', cost: 0, sub: 'power' },
+      ...(depthOf(sl) ? [opt(`Geothermal generator <small>${GEO_KW * depthOf(sl)} kW, day and night. Prospected deeper: ${depthOf(sl)}</small>`, COST.geo, () => { sl.m = mk('geo'); })] : []) ] };
     return { title: sl.terrain ? `Plot ${si + 1}: build over the ${ITEMS[sl.terrain].name} deposit` : `Plot ${si + 1}: empty`, opts: [
       { label: `Smelter&hellip; <small>$${COST.smelter}, pick a product</small>`, cost: 0, sub: 'smelt' },
       { label: `Assembler&hellip; <small>$${COST.assembler}, pick a product</small>`, cost: 0, sub: 'asm', lock: lockNote('gear') },
@@ -853,6 +860,7 @@ function menu() {
       : crafts(m) ? ` <small>Faster${m.on ? `, ${Math.round(DRAW_KW[m.type] * LVL[m.level + 1])} kW` : ''}</small>` : ''}`, Math.round(COST[m.type] * UPMULT[m.level + 1]), () => { m.level++; })
     : opt('Upgrade', 0, () => {}, 'Already at top level');
   const demo = { label: 'Demolish&hellip;', cost: 0, sub: 'demo' };
+  if (m.type === 'geo') return { title: `Plot ${si + 1}: geothermal generator, ${depthOf(sl)} deep`, opts: [demo, pw] };      // only a deeper deposit gets more out of it
   const title = `Plot ${si + 1}: ${TYPE[m.type]}, level ${m.level}`;
   if (m.type === 'mine') return { title, opts: [up,
     opt(`Prospect deeper <small>${PROSPECT} more ${ITEMS[sl.terrain].name}</small>`, prospectCost(sl.prospects), () => { sl.amount += PROSPECT; sl.prospects++; }), demo, pw] };
@@ -877,7 +885,7 @@ function powerOpts(si) {
   const conn = needsPower(m) ? opt('Disconnect from the wire', 0, () => {}, `${cap(pl(m.recipe))} can only be made on power`)
     : crafts(m) ? opt(m.on ? 'Disconnect from the wire <small>Burns coal instead</small>' : `Connect to the wire <small>Runs on power instead of coal: ${Math.round(DRAW_KW[m.type] * LVL[m.level])} kW while working</small>`, 0, () => { m.on = !m.on; }, connectLock(si))
     : isGen(m) ? opt(m.on ? 'Disconnect from the wire' : 'Connect to the wire <small>Feeds the wire</small>', 0, () => { m.on = !m.on; })
-    : takesSpare(m) ? opt(m.on ? 'Disconnect from the wire' : 'Connect to the wire <small>' + (m.type === 'space' ? 'For when the project needs power' : 'Takes the sun and wind power nothing else needs') + '</small>', 0, () => { m.on = !m.on; })
+    : takesSpare(m) ? opt(m.on ? 'Disconnect from the wire' : 'Connect to the wire <small>' + (m.type === 'space' ? 'For when the project needs power' : 'Takes the sun, wind and geothermal power nothing else needs') + '</small>', 0, () => { m.on = !m.on; })
     : opt('Connect to the wire', 0, () => {}, m ? `A ${TYPE[m.type]} uses no power` : 'Nothing here to connect');
   return [conn, ...wires];
 }
@@ -904,6 +912,7 @@ function statusOf(si) {
   if (m.type === 'plant') return `Burns coal for power, up to ${kw(PLANT_KW * LVL[m.level])} kW. Making ${kw(m.kw)} kW now, ${m.inb.coal || 0} coal on hand.${m.state === 'starved' && m.on ? ' <span class="warn">Out of coal.</span>' : ''}` + off;
   if (m.type === 'solar') return `Up to ${kw(SOLAR_KW * LVL[m.level])} kW in full sun; the sun is at ${Math.round(sunNow(S.t) * 100)}% now. Making ${kw(m.kw)} kW.` + off;
   if (m.type === 'wind') return `Up to ${kw(WIND_KW * LVL[m.level])} kW in a strong wind; the wind is at ${Math.round(windNow(S.t) * 100)}% now. Making ${kw(m.kw)} kW.` + off;
+  if (m.type === 'geo') return `Up to ${kw(peakKw(sl))} kW day and night, from a deposit prospected deeper ${depthOf(sl)} time${depthOf(sl) === 1 ? '' : 's'}. Making ${kw(m.kw)} kW.` + off;
   if (m.type === 'battery') return `Holds ${kw(m.store)} of ${batCap(m)} kJ (${Math.round(100 * (m.store || 0) / batCap(m))}%). ${m.kw > 0.5 ? `Giving ${kw(m.kw)} kW.` : m.kw < -0.5 ? `Charging at ${kw(-m.kw)} kW.` : 'Idle.'}` + off;
   if (m.type === 'hq') return `Order ${S.order.idx + 1}: ${S.order.have} of ${S.order.need} ${pl(S.order.item)} delivered. Bonus $${S.order.reward}.${m.on ? ` Taking ${kw(-m.kw)} kW of spare power, ${mj(S.exported)} MJ so far.` : ''}`;
   if (m.type === 'space') return projNote();
@@ -934,7 +943,7 @@ function stateHtml(m) {
 /* ---------- buildings list: B opens it; buildings are grouped by type and product, Up and Down
    step through them one at a time in that order, and the map marks the one chosen. The list
    stays open over any view (charts, tech tree, walking view); only the map shows the mark. ---------- */
-const BLD_ROWS = 6, BLD_ORDER = ['hq', 'space', 'mine', 'smelter', 'assembler', 'mill', 'store', 'market', 'plant', 'solar', 'wind', 'battery'];
+const BLD_ROWS = 6, BLD_ORDER = ['hq', 'space', 'mine', 'smelter', 'assembler', 'mill', 'store', 'market', 'plant', 'solar', 'wind', 'geo', 'battery'];
 const BLD_VERB = { mine: 'digging', smelter: 'making', assembler: 'making', mill: 'making', store: 'storing', market: 'selling' };
 // One group per type and product, in a fixed order; each holds its plots in loop order.
 function bldGroups() {
@@ -1132,12 +1141,12 @@ function beltUse(si) {
     outs.push(m.recipe);
   }
   const rows = beltCount([...[...ins].map(i => ['in', i]), ...outs.map(i => ['out', i])]), pw = powerUse(si);
-  if (isGen(m) && m.type !== 'battery') rows.push({ dir: 'out', item: 'power', made: Math.round(m.on ? m.kw || 0 : 0), peak: Math.round({ plant: PLANT_KW, solar: SOLAR_KW, wind: WIND_KW }[m.type] * LVL[m.level]), level: m.on ? 'ink' : 'warn' });   // making now, of the most it can
+  if (isGen(m) && m.type !== 'battery') rows.push({ dir: 'out', item: 'power', made: Math.round(m.on ? m.kw || 0 : 0), peak: Math.round(peakKw(sl)), level: m.on ? 'ink' : 'warn' });   // making now, of the most it can
   if (pw) rows.splice(ins.size, 0, pw);          // power goes last among what it takes
   return rows;
 }
 // The power row of the card, for a machine on the wire or a battery: the kW it takes at full speed, then
-// the most the coal plants on its circuit can make + the most the sun and wind there can. The
+// the most the coal plants on its circuit can make + the most the sun, wind and geothermal there can. The
 // special project lists what it needs just now, in the stages that take power. Null for the rest.
 function powerUse(si) {
   const m = S.slots[si].m, bat = !!m && m.type === 'battery', dish = !!m && m.type === 'space' && powered();
@@ -1147,9 +1156,8 @@ function powerUse(si) {
     const net = nets();
     S.slots.forEach((sl, i) => {
       const g = sl.m; if (!g || !g.on || net[i] !== net[si]) return;
-      if (g.type === 'plant') coal += PLANT_KW * LVL[g.level];
-      else if (g.type === 'solar') free += SOLAR_KW * LVL[g.level];
-      else if (g.type === 'wind') free += WIND_KW * LVL[g.level];
+      if (g.type === 'plant') coal += peakKw(sl);
+      else if (isGen(g) && g.type !== 'battery') free += peakKw(sl);
     });
   }
   const kw = dish ? Math.round(projKw()) : Math.round((bat ? BAT_KW : DRAW_KW[m.type]) * LVL[m.level]);
@@ -1295,7 +1303,7 @@ function tileOf(sl, si, edge, lw) {
   let w = m.state === 'working' || m.state === 'charging';
   if (hq) { if (got !== q.got) { q.got = got; if (!q.left) q.left = DROP; } w = q.left > 0; q.a = w ? DROP - q.left : 0; q.left = Math.max(0, q.left - dt); }
   else if (w) q.a += dt * (0.7 + 0.3 * m.level);
-  return { a: q.a, w, level: m.level, edge, lw, item: hq ? ITEMS[S.order.item] : isGen(m) || m.type === 'space' ? null : ITEMS[outOf(sl)], sale: m.prog, day: S.t / DAY,
+  return { a: q.a, w, level: m.type === 'geo' ? Math.min(3, depthOf(sl)) : m.level, edge, lw, item: hq ? ITEMS[S.order.item] : isGen(m) || m.type === 'space' ? null : ITEMS[outOf(sl)], sale: m.prog, day: S.t / DAY,
     fill: m.type === 'store' ? m.stock / storeCap(m) : m.type === 'battery' ? (m.store || 0) / batCap(m) : 0 };
 }
 /* ---------- sun and wind, in the top right corner of the map and the walking view: each shows once you
@@ -1525,7 +1533,7 @@ function draw() {
 }
 
 /* ---------- walker's-eye view ---------- */
-const SIGN = { mine: 'MINE', smelter: 'SMELTER', assembler: 'ASSEMBLER', mill: 'STEEL MILL', store: 'WAREHOUSE', market: 'MARKET', hq: 'DEPOT', space: 'SPECIAL PROJECT', plant: 'POWER PLANT', solar: 'SOLAR', wind: 'WINDMILL', battery: 'BATTERY' };
+const SIGN = { mine: 'MINE', smelter: 'SMELTER', assembler: 'ASSEMBLER', mill: 'STEEL MILL', store: 'WAREHOUSE', market: 'MARKET', hq: 'DEPOT', space: 'SPECIAL PROJECT', plant: 'POWER PLANT', solar: 'SOLAR', wind: 'WINDMILL', geo: 'GEOTHERMAL', battery: 'BATTERY' };
 function edgeOf(m) {
   if (m.state === 'depleted' || m.state === 'nopower' || (m.state === 'starved' && m.bad >= 30)) return css.bad;
   if (isGen(m)) return !m.on ? css.dim : m.state === 'starved' ? css.warn : m.state === 'working' || m.state === 'charging' ? css.ok : css.dim;
@@ -1628,7 +1636,7 @@ function drawFP() {
     ctx.fillStyle = '#15181b'; ctx.fillRect(c[0] - sw / 2, c[1] - sh / 2, sw, sh);
     ctx.strokeStyle = edge; ctx.lineWidth = on ? 4 : 2; ctx.strokeRect(c[0] - sw / 2, c[1] - sh / 2, sw, sh);
     if (sw < 44) continue;
-    const text = m ? SIGN[m.type] + (takesSpare(m) ? '' : m.type === 'store' ? ` ${m.stock}/${storeCap(m)}` : ' ' + m.level) : sl.terrain ? `${ITEMS[sl.terrain].name.toUpperCase()} ${sl.amount}` : 'EMPTY PLOT';
+    const text = m ? SIGN[m.type] + (takesSpare(m) ? '' : m.type === 'store' ? ` ${m.stock}/${storeCap(m)}` : ' ' + (m.type === 'geo' ? depthOf(sl) : m.level)) : sl.terrain ? `${ITEMS[sl.terrain].name.toUpperCase()} ${sl.amount}` : 'EMPTY PLOT';
     const icon = m ? (m.type === 'hq' ? S.order.item : outOf(sl)) : null;
     ctx.fillStyle = css.ink; ctx.font = `${Math.max(8, sh * 0.5)}px ${css.display}`;
     ctx.fillText(text, c[0] + (icon ? sh * 0.3 : 0), c[1] + 1, sw - sh * (icon ? 1 : 0.4));
@@ -1856,6 +1864,7 @@ function drawTech() {
     ...[['plant', 'Coal power plant', `Coal into up to ${PLANT_KW} kW`], ['battery', 'Battery', `Stores ${BAT_KJ} kJ a level`],
       ['solar', 'Solar panel', `Up to ${SOLAR_KW} kW in daylight`], ['wind', 'Windmill', `Up to ${WIND_KW} kW, with the wind`]]
       .map(([t, name, note]) => [name, COST[t], idx >= POWER_UNLOCK[t], note, `After order ${POWER_UNLOCK[t]}`, idx + 1 === POWER_UNLOCK[t]]),
+    ['Geothermal generator', COST.geo, true, `${GEO_KW} kW per time a deposit is deepened`],
     ['Special Project Area', COST.space, idx >= PROJ_UNLOCK, 'For something big', `After order ${PROJ_UNLOCK}`, idx + 1 === PROJ_UNLOCK]];
   const bw5 = (w - 2 * pad - 5 * gap) / 6;
   B.forEach(([name, cost, ok, note, need, next], i) => {
@@ -1870,7 +1879,7 @@ function drawTech() {
    Left: every building on a wire, network by network, with what it makes or uses now and over
    the last minute or so. Right: power made and used over the last 20 minutes of walking, by
    source, in the same up-and-down bars as the production charts. */
-const PGEN = [['g:plant', 'Coal plants', '#e0874f'], ['g:solar', 'Solar', '#f4c531'], ['g:wind', 'Wind', '#5ab4e5'], ['g:battery', 'From batteries', '#74d391']];
+const PGEN = [['g:plant', 'Coal plants', '#e0874f'], ['g:solar', 'Solar', '#f4c531'], ['g:wind', 'Wind', '#5ab4e5'], ['g:geo', 'Geothermal', '#e36bae'], ['g:battery', 'From batteries', '#74d391']];
 const PUSE = [['u:smelter', 'Smelters', '#d9534f'], ['u:mill', 'Steel mills', '#8ecae6'], ['u:assembler', 'Assemblers', '#c9a0f2'], ['u:battery', 'Into batteries', '#4f9a6a'], ['u:hq', 'To the depot', '#b8bec6'], ['u:beam', 'Special project', '#4fd1c5']];
 function drawPower() {
   const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
