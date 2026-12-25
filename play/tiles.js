@@ -110,6 +110,13 @@ globalThis.treadorioTiles = (() => {
       for (let i = 0; i < 6; i++) { const f = i % 2 ? '#f3f0e4' : '#c93d5b', x = 5 + i * 15; k.rect(f, x, 10, 15.2, 20); k.disc(f, x + 7.5, 30, 7.6); }
       if (v.w) { k.c.globalAlpha = Math.max(0, Math.min(1, 2 - 2 * v.sale)); k.coin(50, 50 - v.sale * 26); k.c.globalAlpha = 1; } else k.coin(50, 48);
     } },
+    exchange: { ground: '#1f3a33', draw(k, v) {                              // a share price climbing across a board, over a row of columns
+      k.rect(PALE, 6, 6, 88, 44); k.rect(DEEP, 10, 10, 80, 36);
+      const y = i => 30 - 9 * Math.sin(i * 1.3) - 6 * Math.sin(i * 0.47 + 1), n = Math.floor(v.a * 2), pts = [];
+      for (let i = 0; i < 9; i++) pts.push(14 + i * 9, y(n + i));
+      k.line('#74d391', 4, ...pts); k.disc(HAZ, pts[16], pts[17], 5);
+      k.rect(PALE, 6, 52, 88, 5); for (let i = 0; i < 5; i++) k.rect(PALE, 11 + i * 17.5, 57, 8, 19);
+    } },
     plant: { draw(k, v) {                                                    // a powerhouse with a striped chimney
       k.rect('#454f55', 0, 68, 100, 32); if (v.w) k.smoke(68, 12, v.a, 10, 16);
       k.poly(PALE, 60, 14, 76, 14, 80, 74, 56, 74); k.poly('#c9493a', 59.5, 20, 76.5, 20, 77.3, 32, 58.8, 32); k.poly('#c9493a', 58, 44, 78, 44, 78.8, 56, 57.2, 56);

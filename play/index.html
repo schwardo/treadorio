@@ -30,6 +30,9 @@ header{display:flex;align-items:flex-start;gap:4px 20px;padding:8px 18px;backgro
 .stat b{font:24px/1 var(--display);color:var(--ink);letter-spacing:.02em;font-variant-numeric:tabular-nums;text-transform:none}
 #sState{min-width:4.7em}   /* the same width walking or stopped, so the header never wraps on a start or stop */
 .stat b.walk{color:var(--ok)} .stat b.stop{color:var(--bad)}
+#ticks{display:flex;flex-wrap:wrap;gap:2px 10px;padding:4px 18px;background:#15181b;font-weight:600;font-size:15px}
+#ticks:empty{display:none}
+#ticks span{width:96px;display:flex;justify-content:space-between} #ticks b{color:var(--dim)} #ticks .own{color:var(--haz)} #ticks .up{color:var(--ok)} #ticks .down{color:var(--bad)}
 main{flex:1 1 0;position:relative;min-height:200px}
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 #toast{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);background:var(--haz);color:#1d1f21;font-weight:600;padding:6px 16px;border-radius:3px;width:max-content;max-width:90%;text-align:center}
@@ -111,6 +114,7 @@ footer kbd,#acct kbd{font:600 14px var(--body);color:var(--ink);border:1px solid
   </div>
   <div id="acct"><button id="saved" type="button" role="status"></button><button id="goalsBtn" type="button">Achievements <kbd>G</kbd></button><span id="who" hidden></span><a id="signIn" href="/api/auth/login?to=play" hidden>Sign in</a><button id="signOut" type="button" hidden>Sign out</button></div>
 </header>
+<div id="ticks"></div>
 <main>
   <canvas id="cv" aria-label="The factory loop seen from above"></canvas>
   <div id="toast" role="status"></div>

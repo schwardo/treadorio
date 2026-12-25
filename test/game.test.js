@@ -13,6 +13,7 @@ test('the lists the check goes by are the game\'s own', () => {
   assert.deepEqual([...check.TYPES].sort(), Object.keys(game.TYPE).sort());
   assert.deepEqual(check.ACH, game.ACH.map(a => a.id));
   assert.equal(check.PER_PLOT, game.K);
+  assert.equal(check.STOCKS, game.STOCKS.length);
 });
 
 test('a new factory is a good save, and still is after a round trip', () => assert.equal(game.goodS(copy(game.init())), true));
@@ -268,4 +269,37 @@ test('F asks once in each game, and then turns achievements off there for good',
     S = game.init(); S.soldFor = 600; game.achCheck(); assert.ok('sell1' in game.player.ach);                 // another game is unaffected
   } finally { Date.now = now; }
   const S = copy(game.init()); S.sped = 'yes'; assert.equal(good(S), false);
+});
+
+test('the stock exchange: one per factory, 3, 6 then 10 stocks, and buying and selling', () => {
+  const game = loadGame(), S = game.init(7), { ui, menu, choose } = game, P = 3, find = re => menu().opts.findIndex(o => o && re.test(o.label));
+  S.slots[P].terrain = null; S.slots[P].m = null; S.pos = P * game.SPACING; S.credits = 100000;
+  const seek = re => { for (let i = 0; i < 6 && find(re) < 0; i++) choose(3); return find(re); };
+  ui.sub = 'more'; ui.pg = 0; assert.match(menu().opts[seek(/^Stock exchange/)].lock, /order 11/);
+  S.order = game.orderAt(10); choose(seek(/^Stock exchange/)); assert.equal(S.slots[P].m.type, 'exchange'); assert.equal(S.credits, 97500);
+  for (const [level, n] of [[1, 3], [2, 6], [3, 10]]) { S.slots[P].m.level = level; assert.equal(game.stockList().length, n); }
+  S.slots[P].m.level = 3; delete S.stk; game.stockList(); assert.ok(S.stk);            // a save with the building but no prices gets them
+  S.slots[P].m.level = 1; ui.sub = null; choose(find(/^Trade/)); choose(0); assert.match(menu().title, /^BELT/);
+  choose(1); assert.equal(S.stk.own[0], 100); assert.equal(S.credits, 87500); assert.equal(game.invested(), 10000);
+  choose(2); assert.equal(S.stk.own[0], 50); assert.equal(S.credits, 92500); assert.equal(S.stk.paid[0], 5000);
+  choose(3); assert.equal(S.credits, 97500); assert.equal(S.stk.paid[0], 0); assert.ok(menu().opts[3].lock);
+  S.credits = 10; choose(0); assert.equal(S.stk.own[0], 0); assert.equal(S.credits, 10);
+  S.stk.own[9] = 5; assert.deepEqual(game.stockList(), [0, 1, 2]);                 // held from a higher level: kept, but not listed
+  assert.match(game.statusOf(P), /until you upgrade it/);
+  ui.sub = 'more'; S.slots[4].terrain = null; S.slots[4].m = null; S.pos = 4 * game.SPACING; for (let i = 0; i < 6; i++) { assert.equal(find(/^Stock exchange/), -1); choose(3); }
+});
+
+test('share prices move with walking time only, the same way for the same seed, and stay a good save', () => {
+  const run = (seed, there) => { const g = loadGame(), S = g.init(seed); S.slots[3].terrain = null; S.slots[3].m = g.mk('exchange'); g.stockList(); for (let i = 0; i < 12000; i++) { if (there && i % 50 === 0) S.dir = -S.dir; g.advance(0.1); } assert.equal(good(copy(S)), true); return S.stk; };
+  const a = run(5), b = run(5, true), c = run(6);
+  assert.equal(a.n, b.n); assert.deepEqual(a.px, b.px); assert.notDeepEqual(a.px, c.px); assert.ok(Math.abs(a.n - 1200 / game.STOCK_STEP) <= 1); assert.equal(a.was.length, 12);
+  for (const spoil of [k => { k.px.pop(); }, k => { k.own[0] = 'x'; }, k => { k.own[0] = 0.5; }, k => { k.was = [null]; }, k => { k.px[0] = null; }, k => { k.acc = 1e11; }]) {
+    const S = copy(game.init()); S.stk = copy(a); assert.equal(good(S), true); spoil(S.stk); assert.equal(good(S), false, spoil.toString());
+  }
+});
+
+test('achievements for $25,000 in cash and $100,000 in shares', () => {
+  const g = loadGame(), S = g.init(), by = id => g.ACH.find(a => a.id === id);
+  S.credits = 25000; assert.equal(by('cash').have(), 25000); assert.equal(by('invest').have(), 0); assert.equal(by('invest').name, 'Wolf of Belt Street');
+  S.slots[3].terrain = null; S.slots[3].m = g.mk('exchange'); g.stockList(); S.stk.own[0] = 1000; assert.equal(by('invest').have(), 100000);
 });

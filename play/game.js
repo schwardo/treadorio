@@ -15,12 +15,12 @@ if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D
 /* ---------- rules ---------- */
 const SPACING = 20, K = 4, BELT_DT = 0.5, OUTCAP = 4, MAXSLOTS = 52, SAVE_KEY = 'treadline-v1'; // storage keys and the export marker keep the game's first name (Treadline) so existing saves still load
 const MINE_TIME = 6, LVL = [0, 1, 1.6, 2.5], UPMULT = [0, 0, 1.5, 3];
-const COST = { mine: 40, smelter: 50, assembler: 80, mill: 120, store: 60, market: 100, space: 5000, plant: 150, solar: 120, wind: 160, geo: 200, battery: 120 };
+const COST = { mine: 40, smelter: 50, assembler: 80, mill: 120, store: 60, market: 100, exchange: 2500, space: 5000, plant: 150, solar: 120, wind: 160, geo: 200, battery: 120 };
 // Prospecting deeper adds a flat amount, and each go at the same plot costs about 1.6 times the last ($5 steps):
 // $50, 80, 130, 205, 330...
 const PROSPECT = 80, prospectCost = n => Math.round(50 * Math.pow(1.6, n) / 5) * 5;
 const DIG_COST = 80, DIG_STONE = 100;   // turning an empty plot into a stone deposit
-const TYPE = { mine: 'mine', smelter: 'smelter', assembler: 'assembler', mill: 'steel mill', store: 'warehouse', market: 'market', hq: 'depot', space: 'special project area',
+const TYPE = { mine: 'mine', smelter: 'smelter', assembler: 'assembler', mill: 'steel mill', store: 'warehouse', market: 'market', exchange: 'stock exchange', hq: 'depot', space: 'special project area',
   plant: 'coal power plant', solar: 'solar panel', wind: 'windmill', geo: 'geothermal generator', battery: 'battery' };
 const plural = (t, n) => n === 1 ? TYPE[t] : t === 'battery' ? 'batteries' : TYPE[t] + 's';
 const STORE_PER_LEVEL = 20, storeCap = m => STORE_PER_LEVEL * m.level;
@@ -496,6 +496,8 @@ const ACH = [
   { id: 'sell1', name: 'Market stall', what: 'Sell $500 of goods at markets', need: 500, have: () => since('soldFor'), fmt: money },
   { id: 'sell2', name: 'Wholesaler', what: 'Sell $5,000 of goods at markets', need: 5000, have: () => since('soldFor'), fmt: money },
   { id: 'sell3', name: 'Tycoon', what: 'Sell $25,000 of goods at markets', need: 25000, have: () => since('soldFor'), fmt: money },
+  { id: 'cash', name: 'Cash cow', what: 'Have $25,000 in cash', need: 25000, have: () => S.credits, fmt: money },
+  { id: 'invest', name: 'Wolf of Belt Street', what: 'Hold $100,000 of shares', need: 100000, have: () => invested(), fmt: money },
   { id: 'power10', name: 'On the grid', what: 'Run 10 machines on power at once', need: 10, have: onPower },
   { id: 'export1', name: 'Lights on', what: 'Send 10 MJ of spare power to the depot', need: 10000, have: () => since('exported'), fmt: v => mj(v) + ' MJ' },
   { id: 'export2', name: 'Power company', what: 'Send 100 MJ of spare power to the depot', need: 100000, have: () => since('exported'), fmt: v => mj(v) + ' MJ' },
@@ -538,8 +540,55 @@ function fastKey() {
 // Make S, a factory from elsewhere, count for achievements only from here on.
 function achRebase() {
   delete S.ach; delete S.base; delete S.had; soldInit();
-  S.had = ACH.filter(a => ['power10', 'ring', 'loop', 'lane3', 'space'].includes(a.id) && achMet(a)).map(a => a.id);
+  S.had = ACH.filter(a => ['cash', 'invest', 'power10', 'ring', 'loop', 'lane3', 'space'].includes(a.id) && achMet(a)).map(a => a.id);
   S.base = { orders: S.order.idx, soldFor: S.soldFor, exported: S.exported || 0, walked: S.walked };
+}
+
+/* ---------- stock exchange ----------
+   One building (type 'exchange', one per factory) where spare money buys shares. Each level lists more
+   stocks: STOCK_N of them, tamest first. Prices take a random step every STOCK_STEP seconds of walking,
+   wherever you are, so pacing up and down beside the building changes nothing. The steps depend only on
+   the seed and how many there have been, so reloading a save does not roll them again. Each stock has
+   its own swing and a small upward drift. S.stk holds it all: n steps taken, px prices, own shares held,
+   paid what they cost, was the prices over the last minute. Shares outlive the building. */
+const STOCKS = [   // [ticker, company, opening price, drift and swing per minute]
+  ['BELT', 'Beltway Freight', 100, 0.002, 0.02], ['BRIK', 'Brickworks United', 40, 0.002, 0.025], ['PIPE', 'Piper Plumbing', 65, 0.0025, 0.03],
+  ['VOLT', 'Volt and Sons', 80, 0.003, 0.04], ['GEAR', 'Gearhart Motors', 120, 0.003, 0.045], ['GUST', 'Windfall Power', 30, 0.0035, 0.05],
+  ['SHOE', 'Treadwell Shoes', 50, 0.004, 0.07], ['ROBO', 'Robot Butlers', 150, 0.005, 0.08], ['FIZZ', 'Fizz Cola', 20, 0.005, 0.09], ['LUCK', 'Lucky Drilling', 10, 0.006, 0.11]];
+const STOCK_N = [0, 3, 6, 10], STOCK_STEP = 5, STOCK_WAS = 60 / STOCK_STEP, STOCK_BUY = [1000, 10000], STOCK_DICE = 1e6;
+const exchAt = () => S.slots.findIndex(sl => sl.m && sl.m.type === 'exchange');
+function stockInit() {
+  if (!S.stk) S.stk = { n: 0, acc: 0, px: STOCKS.map(q => q[2]), own: STOCKS.map(() => 0), paid: STOCKS.map(() => 0), was: [] };
+  return S.stk;
+}
+function stockTick(dt) {
+  const k = S.stk; if (!k) return;
+  for (k.acc += dt; k.acc >= STOCK_STEP; k.acc -= STOCK_STEP) {
+    k.was.push([...k.px]); if (k.was.length > STOCK_WAS) k.was.shift();
+    const roll = dice(S.seed || 0, STOCK_DICE + k.n++), f = STOCK_STEP / 60;
+    STOCKS.forEach(([, , , drift, swing], i) => {
+      const z = Math.sqrt(-2 * Math.log(1 - roll())) * Math.cos(2 * Math.PI * roll());
+      k.px[i] = Math.max(1, Math.min(1e6, k.px[i] * Math.exp((drift - swing * swing / 2) * f + swing * Math.sqrt(f) * z)));
+    });
+  }
+}
+// The stocks the exchange trades at its level, which are the ones on show.
+const stockList = () => { const at = exchAt(); if (at < 0) return []; stockInit(); return STOCKS.map((_, i) => i).slice(0, STOCK_N[S.slots[at].m.level]); };
+const stockWorth = i => S.stk ? Math.floor(S.stk.own[i] * S.stk.px[i]) : 0, invested = () => STOCKS.reduce((n, _, i) => n + stockWorth(i), 0);
+const stockUp = i => { const k = S.stk; return k.was.length ? k.px[i] / k.was[0][i] - 1 : 0; };      // over the last minute
+const stockPx = v => '$' + (v < 100 ? v.toFixed(2) : Math.round(v).toLocaleString('en-US')), signed = f => `${f < 0 ? 'down' : 'up'} ${Math.abs(100 * f).toFixed(1)}%`;
+function stockSell(i, n) {
+  const k = S.stk, got = Math.floor(n * k.px[i]);
+  k.paid[i] = n >= k.own[i] ? 0 : k.paid[i] * (1 - n / k.own[i]); k.own[i] -= n; S.credits += got;
+}
+const stockHeld = i => { const k = S.stk; return k.own[i] ? `You hold ${k.own[i].toLocaleString('en-US')}, worth ${money(stockWorth(i))}, ${signed(k.paid[i] ? stockWorth(i) / k.paid[i] - 1 : 0)} on what you paid` : 'You hold none'; };
+function stockMenu(i) {
+  const k = stockInit(), own = k.own[i], half = Math.ceil(own / 2), stay = o => (o.stay = true, o);
+  return { title: `${STOCKS[i][0]}, ${STOCKS[i][1]}: ${stockPx(k.px[i])}`, opts: [
+    ...STOCK_BUY.map(usd => { const n = Math.max(1, Math.floor(usd / k.px[i])), cost = Math.ceil(n * k.px[i]);
+      return stay(opt(`Buy ${n.toLocaleString('en-US')} share${n === 1 ? '' : 's'} <small>About ${money(usd)} worth</small>`, cost, () => { k.own[i] += n; k.paid[i] += cost; })); }),
+    stay(opt(`Sell half${own ? ` <small>${half.toLocaleString('en-US')} for ${money(half * k.px[i])}</small>` : ''}`, 0, () => stockSell(i, half), own ? null : 'You hold none')),
+    stay(opt(`Sell all${own ? ` <small>${own.toLocaleString('en-US')} for ${money(own * k.px[i])}</small>` : ''}`, 0, () => stockSell(i, own), own ? null : 'You hold none'))] };
 }
 
 /* ---------- simulation ---------- */
@@ -550,7 +599,7 @@ function deliver() {
     S.credits += o.reward;
     flash(`Order ${o.idx + 1} filled: ${o.need} ${pl(o.item)}. Bonus $${o.reward}.`);
     S.order = orderAt(o.idx + 1);
-    if (S.order.idx === PROJ_UNLOCK) flash('The Special Project Area is unlocked. Build it on an empty plot, under More, and see what comes of it.');
+    if (S.order.idx === PROJ_UNLOCK) flash('The Special Project Area is unlocked. Build it on an empty plot, under More, and see what comes of it. The stock exchange is open too.');
   }
 }
 const BUCKET = 30, KEEP = 40, QMIN = -2, QMAX = 4, JAM_SHOWN = 60;   // a jam stays on the fix list for 60 s of walking after the last scrapped item
@@ -606,7 +655,7 @@ function beltStep() {
       for (const b of L) { const it = b[c]; if (it && projLeft(it) > 0) { b[c] = null; full--; cnt[it]--; tally('used', it); m.prog = 1; projTake(it); } }
       continue;
     }
-    if (passive(m)) continue;
+    if (passive(m) || m.type === 'exchange') continue;
     for (const b of L) {
       const it = b[c];
       if (it && (m.inb[it] || 0) < inCap(m, it)) { m.inb[it] = (m.inb[it] || 0) + 1; b[c] = null; cnt[it]--; full--; tally('used', it); }
@@ -688,6 +737,7 @@ function tickMachine(sl, dt) {
   if (m.type === 'store') { m.state = m.stock >= storeCap(m) ? 'full' : 'idle'; return; }
   if (m.type === 'market') { m.prog = Math.min(1, m.prog + dt * LVL[m.level] / MARKET_TIME); m.state = m.prog < 1 ? 'working' : 'idle'; return; }
   if (m.type === 'space') { projInit(); m.prog = Math.max(0, m.prog - dt / COURIER); m.state = m.prog > 0 || scanning() || (powered() && m.on && m.kw < -0.5) ? 'working' : 'idle'; return; }
+  if (m.type === 'exchange') { m.state = 'working'; return; }
   if (isGen(m)) return;                 // power buildings are run by gridStep
   const sp = LVL[m.level];
   if (m.type === 'mine') {
@@ -726,7 +776,7 @@ function advance(dt) {
   S.walked += d; ui.session += d; S.t += dt;
   S.payAcc = (S.payAcc || 0) + d * (S.incline || 0) / 100 * CLIMB_PAY;
   while (S.payAcc >= 1) { S.payAcc -= 1; S.credits++; }
-  gridStep(dt);
+  gridStep(dt); stockTick(dt);
   if (Math.floor(S.t) !== Math.floor(S.t - dt)) achCheck();
   for (const sl of S.slots) tickMachine(sl, dt);
   S.beltT += dt;
@@ -828,7 +878,7 @@ function menu() {
   if (ui.sub === 'demo' && m && m.type !== 'hq') {
     const space = m.type === 'space', refund = space ? 0 : Math.round(COST[m.type] / 2);
     return { title: `Demolish this ${TYPE[m.type]}?`, opts: [
-      opt(`Yes, demolish it <small>${space ? 'No refund, but the project keeps its progress and building it again is free' : `Refund $${refund}`}${isGen(m) && overRun(si) ? `. The wires either side join into a stretch with over ${RUN_MAX} machines, which carries no power` : ''}</small>`, 0, () => { S.credits += refund; sl.m = null; }),
+      opt(`Yes, demolish it <small>${space ? 'No refund, but the project keeps its progress and building it again is free' : `Refund $${refund}`}${isGen(m) && overRun(si) ? `. The wires either side join into a stretch with over ${RUN_MAX} machines, which carries no power` : ''}${m.type === 'exchange' && invested() ? '. You keep your shares, but cannot trade them until you build another that lists them' : ''}</small>`, 0, () => { S.credits += refund; sl.m = null; }),
       opt('No, keep it', 0, () => {}) ] };
   }
   if (ui.sub === 'asm' && (!m || m.type === 'assembler')) {
@@ -848,6 +898,7 @@ function menu() {
       { label: `Warehouse&hellip; <small>$${COST.store}, pick an item to store</small>`, cost: 0, sub: 'store', lock: unl().store ? null : 'Unlocks when a smelter or assembler is held up by the belt limit' },
       { label: `Market&hellip; <small>$${COST.market}, pick an item to sell</small>`, cost: 0, sub: 'market', lock: unl().market ? null : `Unlocks ${unl().store ? '' : 'after warehouses, '}when the depot has scrapped ${MARKET_SCRAP} items (${S.scrapped || 0} so far)` },
       ...(S.order.idx < PROJ_UNLOCK || spaceAt() >= 0 ? [] : [opt(`Special Project Area <small>${S.proj ? 'Carries on with the project' : 'For something big'}</small>`, S.proj ? 0 : COST.space, () => { sl.m = mk('space'); projInit(); })]),
+      ...(exchAt() >= 0 ? [] : [opt('Stock exchange <small>Buy and sell shares</small>', COST.exchange, () => { sl.m = mk('exchange'); stockInit(); }, S.order.idx >= PROJ_UNLOCK ? null : `Unlocks at order ${PROJ_UNLOCK + 1}`)]),
       opt(`Dig for stone <small>Makes this plot a deposit of ${DIG_STONE} stone</small>`, DIG_COST, () => { sl.terrain = 'stone'; sl.amount = DIG_STONE; }, sl.terrain ? 'This plot already has a deposit' : S.order.idx >= unlockOf('stone') ? null : `Unlocks at order ${unlockOf('stone') + 1}`),
       { label: 'Power&hellip; <small>Power plant, battery, solar, wind, wires</small>', cost: 0, sub: 'power' } ]) };
   }
@@ -869,6 +920,9 @@ function menu() {
       stay(S.qoff ? opt(`Turn the limit on <small>Machines stop adding at ${quotaNow(q)} of each item</small>`, 0, () => { S.qoff = false; })
         : opt('Turn the limit off <small>Machines add until the belt jams and the depot scraps the overflow</small>', 0, () => { S.qoff = true; })) ] };
   }
+  if (m && m.type === 'exchange' && ui.sub === 'stock' && stockList().includes(ui.stock)) return stockMenu(ui.stock);
+  if (m && m.type === 'exchange' && ui.sub === 'stocks') return { title: `Trade shares: ${money(S.credits)} in cash`, opts: paged(stockList().map(i => {
+    const o = opt(`${STOCKS[i][0]} ${stockPx(stockInit().px[i])} <small>${STOCKS[i][1]}, ${signed(stockUp(i))} in a minute. ${stockHeld(i)}</small>`, 0, () => { ui.sub = 'stock'; ui.stock = i; }); o.stay = true; return o; })) };
   if (ui.sub === 'power') return { title: `Plot ${si + 1}: power and wires`, opts: powerOpts(si) };
   const pw = { label: `Power&hellip; <small>${crafts(m) ? (m.on ? 'Runs on the wire' : 'Burns coal') : isGen(m) ? (m.on ? 'Feeds the wire' : 'Not connected') : m && m.type === 'space' ? (m.on ? 'On the wire' : 'Not on a wire') : takesSpare(m) ? (m.on ? 'Takes spare power' : 'Can take spare power') : 'Wires'}</small>`, cost: 0, sub: 'power' };
   if (!m) {
@@ -883,7 +937,7 @@ function menu() {
       { label: `Smelter&hellip; <small>$${COST.smelter}, pick a product</small>`, cost: 0, sub: 'smelt' },
       { label: `Assembler&hellip; <small>$${COST.assembler}, pick a product</small>`, cost: 0, sub: 'asm', lock: lockNote('gear') },
       opt('Steel mill <small>Turns 2 iron plates into a steel bar</small>', COST.mill, () => { sl.m = mk('mill', 'steel'); }, lockNote('steel')),
-      { label: `More&hellip; <small>Warehouse, market, ${S.order.idx >= PROJ_UNLOCK && spaceAt() < 0 ? 'special project, ' : ''}dig for stone, power</small>`, cost: 0, sub: 'more' } ] };
+      { label: `More&hellip; <small>Warehouse, market, ${S.order.idx >= PROJ_UNLOCK && spaceAt() < 0 ? 'special project, ' : ''}${S.order.idx >= PROJ_UNLOCK && exchAt() < 0 ? 'stock exchange, ' : ''}dig for stone, power</small>`, cost: 0, sub: 'more' } ] };
   }
   if (m.type === 'space') {
     const pj = projInit();
@@ -900,7 +954,7 @@ function menu() {
       : opt(`Add a second lane <small>Twice the room on the belt: ${quotaNow(S.qlvl || 0)} to ${quotaNow(S.qlvl || 0, 2 * S.belt.length)} of each item, and twice as much before it jams</small>`, LANE2_COST,
         () => { const note = laneNote(2 * S.belt.length); S.belt2 = Array(S.belt.length).fill(null); flash('Second lane added. The belt now carries twice as much.' + note); }), pw ] };
   const up = m.level < 3
-    ? opt(`Upgrade to level ${m.level + 1}${m.type === 'store' ? ` <small>Holds ${storeCap(m) + STORE_PER_LEVEL}</small>` : m.type === 'market' ? ' <small>Sells faster</small>'
+    ? opt(`Upgrade to level ${m.level + 1}${m.type === 'store' ? ` <small>Holds ${storeCap(m) + STORE_PER_LEVEL}</small>` : m.type === 'market' ? ' <small>Sells faster</small>' : m.type === 'exchange' ? ` <small>Lists ${STOCK_N[m.level + 1]} stocks</small>`
       : m.type === 'battery' ? ` <small>Holds ${BAT_KJ * (m.level + 1)} kJ</small>` : isGen(m) ? ` <small>Up to ${Math.round({ plant: PLANT_KW, solar: SOLAR_KW, wind: WIND_KW }[m.type] * LVL[m.level + 1])} kW</small>`
       : crafts(m) ? ` <small>Faster${m.on ? `, ${Math.round(DRAW_KW[m.type] * LVL[m.level + 1])} kW` : ''}</small>` : ''}`, Math.round(COST[m.type] * UPMULT[m.level + 1]), () => { m.level++; })
     : opt('Upgrade', 0, () => {}, 'Already at top level');
@@ -910,6 +964,7 @@ function menu() {
   if (m.type === 'mine') return { title, opts: [up,
     opt(`Prospect deeper <small>${PROSPECT} more ${ITEMS[sl.terrain].name}</small>`, prospectCost(sl.prospects), () => { sl.amount += PROSPECT; sl.prospects++; }), demo, pw] };
   if (m.type === 'smelter') return { title, opts: [up, { label: 'Change product&hellip;', cost: 0, sub: 'smelt' }, demo, pw] };
+  if (m.type === 'exchange') return { title, opts: [{ label: `Trade shares&hellip; <small>${stockList().length} stocks</small>`, cost: 0, sub: 'stocks' }, up, demo, pw] };
   if (m.type === 'mill' || isGen(m)) return { title, opts: [up, demo, pw] };
   if (passive(m)) return { title, opts: [up, { label: 'Change item&hellip;', cost: 0, sub: m.type }, demo, pw] };
   return { title, opts: [up, { label: 'Change product&hellip;', cost: 0, sub: 'asm' }, demo, pw] };
@@ -961,6 +1016,7 @@ function statusOf(si) {
   if (m.type === 'battery') return `Holds ${kw(m.store)} of ${batCap(m)} kJ (${Math.round(100 * (m.store || 0) / batCap(m))}%). ${m.kw > 0.5 ? `Giving ${kw(m.kw)} kW.` : m.kw < -0.5 ? `Charging at ${kw(-m.kw)} kW.` : 'Idle.'}` + off;
   if (m.type === 'hq') return `Order ${S.order.idx + 1}: ${S.order.have} of ${S.order.need} ${pl(S.order.item)} delivered. Bonus $${S.order.reward}.${m.on ? ` Taking ${kw(-m.kw)} kW of spare power, ${mj(S.exported)} MJ so far.` : ''}`;
   if (m.type === 'space') return projNote();
+  if (m.type === 'exchange') return `Lists ${STOCK_N[m.level]} stocks. Prices move as you walk. ${invested() ? `Your shares are worth ${money(invested())}; they cost ${money(S.stk.paid.reduce((a, b) => a + b, 0))}.${S.stk.own.some((n, i) => n && i >= STOCK_N[m.level]) ? ' Some are in stocks it does not list until you upgrade it.' : ''}` : 'You hold no shares.'}`;
   if (m.type === 'store') return `Holds ${m.stock} of ${storeCap(m)} ${pl(m.recipe)}. Takes one off the belt when nothing would use it before it came back round, and puts one back when a machine would otherwise run short.`;
   if (m.type === 'market') return `Sells ${pl(m.recipe)} for $${price(m.recipe)} each, but only ones nothing would use before they came back round. One sale every ${+(MARKET_TIME / LVL[m.level]).toFixed(1)} s at most. Sold ${m.sold || 0} so far.`;
   const what = m.type === 'mine' ? `${cap(ITEMS[sl.terrain].name)}, ${sl.amount} left in the ground. ` : `Makes ${pl(m.recipe)}. `;
@@ -988,7 +1044,7 @@ function stateHtml(m) {
 /* ---------- buildings list: B opens it; buildings are grouped by type and product, Up and Down
    step through them one at a time in that order, and the map marks the one chosen. The list
    stays open over any view (charts, tech tree, walking view); only the map shows the mark. ---------- */
-const BLD_ROWS = 6, BLD_ORDER = ['hq', 'space', 'mine', 'smelter', 'assembler', 'mill', 'store', 'market', 'plant', 'solar', 'wind', 'geo', 'battery'];
+const BLD_ROWS = 6, BLD_ORDER = ['hq', 'space', 'mine', 'smelter', 'assembler', 'mill', 'store', 'market', 'exchange', 'plant', 'solar', 'wind', 'geo', 'battery'];
 const BLD_VERB = { mine: 'digging', smelter: 'making', assembler: 'making', mill: 'making', store: 'storing', market: 'selling' };
 // One group per type and product, in a fixed order; each holds its plots in loop order.
 function bldGroups() {
@@ -1016,6 +1072,7 @@ function bldState(m) {
   if (m.type === 'battery') return `${Math.round(100 * (m.store || 0) / batCap(m))}% full`;
   if (m.type === 'plant' && m.state === 'starved') return `<span class="${m.bad >= 20 ? 'bad' : 'warn'}">out of coal</span>`;
   if (isGen(m)) return `${Math.round(m.kw || 0)} kW`;
+  if (m.type === 'exchange') return `${money(invested())} in shares`;
   if (m.type === 'market') return `sold ${m.sold || 0}`;
   return m.state === 'working' ? '<span class="ok">running</span>'
     : m.state === 'starved' ? `<span class="${m.bad >= 30 ? 'bad' : 'warn'}">waiting for ${esc(m.miss)}</span>`
@@ -1382,6 +1439,31 @@ function drawSky(w, mid) {
   });
   ctx.restore();
 }
+/* ---------- share prices, every stock the exchange trades, on show all the time: beside the sun and wind
+   if there is room, or else in the other top corner, three to a column. In a window too narrow for either
+   they go in a strip above the map (#ticks, filled by render). An arrow says which way each has gone over
+   the last minute, and yellow marks the ones you hold. ---------- */
+const TICK_W = 90;
+const stockWay = i => { const up = stockUp(i); return Math.abs(up) < 0.0005 ? 0 : Math.sign(up); };
+function drawTicker(w, mid) {
+  const list = stockList(); ui.strip = false; if (!list.length) return null;
+  const parts = skyParts().length, side = w / 2 - mid, wide = side >= parts * (SKY_W + 6) + 12, sky = !parts ? 0 : wide ? parts * (SKY_W + 6) : 78;
+  const bw = Math.ceil(list.length / 3) * TICK_W + 6, right = side - sky >= bw + 12;
+  if (!right && side < bw + 12) { ui.strip = true; return null; }
+  const x = right ? w - 6 - sky - bw : 6, y = 4;
+  ctx.save(); ctx.globalAlpha = 1; ctx.setLineDash([]); ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(21,24,27,.94)'; ctx.fillRect(x, y, bw, SKY_H);
+  list.forEach((i, j) => {
+    const tx = x + 7 + Math.floor(j / 3) * TICK_W, ty = y + 9 + (j % 3) * 14.5, d = -stockWay(i);
+    ctx.font = `600 13px ${css.body}`; ctx.textAlign = 'left'; ctx.fillStyle = S.stk.own[i] ? css.haz : css.ink; ctx.fillText(STOCKS[i][0], tx, ty, 34);
+    ctx.textAlign = 'right'; ctx.fillStyle = !d ? css.dim : d < 0 ? css.ok : css.bad; ctx.fillText(stockPx(S.stk.px[i]), tx + 73, ty, 39);
+    if (d) { ctx.beginPath(); ctx.moveTo(tx + 76, ty - d * 3); ctx.lineTo(tx + 84, ty - d * 3); ctx.lineTo(tx + 80, ty + d * 4); ctx.closePath(); ctx.fill(); }
+  });
+  ctx.restore();
+  return { x, y, w: bw, h: SKY_H };
+}
+const stripHtml = () => stockList().map(i => { const d = stockWay(i);
+  return `<span${S.stk.own[i] ? ' class="own"' : ''}>${STOCKS[i][0]} <b class="${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${stockPx(S.stk.px[i])} ${d > 0 ? '&#9650;' : d < 0 ? '&#9660;' : ''}</b></span>`; }).join('');
 /* ---------- the special project, drawn in the largest open space near the middle of the map ---------- */
 let siteSpot = { key: '' };
 function siteAt(g, plots) {
@@ -1562,7 +1644,8 @@ function draw() {
   ctx.fillStyle = '#15181b'; ctx.fillRect(cx - barW / 2, 40, barW, 8);
   ctx.fillStyle = css.haz; ctx.fillRect(cx - barW / 2, 40, barW * Math.min(1, o.have / o.need), 8);
   ctx.font = `${big}px ${css.display}`;
-  drawSky(g.w, Math.max(barW, Math.min(g.w * 0.9, ctx.measureText(orderText()).width)) / 2);
+  const mid = Math.max(barW, Math.min(g.w * 0.9, ctx.measureText(orderText()).width)) / 2;
+  drawSky(g.w, mid); ui.ticker = drawTicker(g.w, mid);
   let stop = null;
   if (ui.paused) {
     const room = card ? [...keep, card] : keep; let sz = big, tw;
@@ -1578,7 +1661,7 @@ function draw() {
 }
 
 /* ---------- walker's-eye view ---------- */
-const SIGN = { mine: 'MINE', smelter: 'SMELTER', assembler: 'ASSEMBLER', mill: 'STEEL MILL', store: 'WAREHOUSE', market: 'MARKET', hq: 'DEPOT', space: 'SPECIAL PROJECT', plant: 'POWER PLANT', solar: 'SOLAR', wind: 'WINDMILL', geo: 'GEOTHERMAL', battery: 'BATTERY' };
+const SIGN = { mine: 'MINE', smelter: 'SMELTER', assembler: 'ASSEMBLER', mill: 'STEEL MILL', store: 'WAREHOUSE', market: 'MARKET', exchange: 'STOCK EXCHANGE', hq: 'DEPOT', space: 'SPECIAL PROJECT', plant: 'POWER PLANT', solar: 'SOLAR', wind: 'WINDMILL', geo: 'GEOTHERMAL', battery: 'BATTERY' };
 function edgeOf(m) {
   if (m.state === 'depleted' || m.state === 'nopower' || (m.state === 'starved' && m.bad >= 30)) return css.bad;
   if (isGen(m)) return !m.on ? css.dim : m.state === 'starved' ? css.warn : m.state === 'working' || m.state === 'charging' ? css.ok : css.dim;
@@ -1698,7 +1781,8 @@ function drawFP() {
   ctx.fillStyle = '#15181b'; ctx.fillRect(cx - bw / 2, big * 1.7, bw, 10);
   ctx.fillStyle = css.haz; ctx.fillRect(cx - bw / 2, big * 1.7, bw * Math.min(1, o.have / o.need), 10);
   ctx.font = `${big}px ${css.display}`;
-  drawSky(w, Math.max(bw, Math.min(w * 0.9, ctx.measureText(orderText()).width)) / 2);
+  const mid = Math.max(bw, Math.min(w * 0.9, ctx.measureText(orderText()).width)) / 2;
+  drawSky(w, mid); drawTicker(w, mid);
   if (ui.paused) {
     ctx.fillStyle = css.bad; ctx.font = `${big}px ${css.display}`;
     ctx.fillText(STOP_MSG.toUpperCase(), cx, hor + (h - hor) * 0.55, w * 0.9);
@@ -1910,10 +1994,11 @@ function drawTech() {
       ['solar', 'Solar panel', `Up to ${SOLAR_KW} kW in daylight`], ['wind', 'Windmill', `Up to ${WIND_KW} kW, with the wind`]]
       .map(([t, name, note]) => [name, COST[t], idx >= POWER_UNLOCK[t], note, `After order ${POWER_UNLOCK[t]}`, idx + 1 === POWER_UNLOCK[t]]),
     ['Geothermal generator', COST.geo, true, `${GEO_KW} kW per time a deposit is deepened`],
+    ['Stock exchange', COST.exchange, idx >= PROJ_UNLOCK, `Trades ${STOCK_N[1]}, ${STOCK_N[2]}, then ${STOCK_N[3]} stocks`, `After order ${PROJ_UNLOCK}`, idx + 1 === PROJ_UNLOCK],
     ['Special Project Area', COST.space, idx >= PROJ_UNLOCK, 'For something big', `After order ${PROJ_UNLOCK}`, idx + 1 === PROJ_UNLOCK]];
-  const bw5 = (w - 2 * pad - 5 * gap) / 6;
+  const bw5 = (w - 2 * pad - 6 * gap) / 7;
   B.forEach(([name, cost, ok, note, need, next], i) => {
-    const x = pad + (i % 6) * (bw5 + gap), y = by + Math.floor(i / 6) * (bh + 8);
+    const x = pad + (i % 7) * (bw5 + gap), y = by + Math.floor(i / 7) * (bh + 8);
     box(x, y, bw5, bh, ok ? css.ok : next ? css.haz : css.joint, !ok);
     text(`${name}  $${cost}`, x + 10, y + 15, strong, ok ? css.ink : css.dim, 'left', bw5 - 18);
     text(ok ? note : need, x + 10, y + 33, small, ok || !next ? css.dim : css.haz, 'left', bw5 - 18);
@@ -2048,7 +2133,7 @@ function put(id, html) { if (last[id] !== html) { last[id] = html; $(id).innerHT
 function eta(sec) { const s = Math.round(sec); return s >= 60 ? `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s` : `${s} s`; }
 function render() {
   const s = sel(); if (s !== ui.lastSel) { ui.lastSel = s; ui.sub = null; }
-  put('sCredits', '$' + S.credits);
+  put('sCredits', '$' + S.credits); put('ticks', ui.strip ? stripHtml() : '');
   put('sSession', (ui.session / 1609.344).toFixed(2) + ' mi');
   put('sTotal', (S.walked / 1609.344).toFixed(1) + ' mi');
   put('bldBtn', (ui.bld != null ? 'Hide buildings' : 'Buildings') + ' <kbd>B</kbd>');
@@ -2564,5 +2649,5 @@ if (typeof document !== 'undefined') {
   const hot = window.claude && window.claude.hot;
   if (hot && hot.ready) hot.ready(d => boot(fresh ? null : d)); else boot(fresh ? null : hot && hot.data);
 } else {
-  module.exports = { STAGES, SCAN, COMP, BEAM, COMP_TIME, compNeed, compFlops, flops, PROJ_UNLOCK, spaceAt, UP_TIME, WORLD_B, upSent, upRate, upNeed, bytes, watts, stalled, nets, goodS, TYPE, K, runLoad, runsAt, connectLock, wireLock, statusLine, ACH, achCheck, achRebase, fastKey, get player() { return player; }, set player(p) { player = p; }, beltUse, wireRuns, quotaNow, init(seed) { S = newGame(seed); return S; }, windNow, load(d) { S = d; powerMigrate(); return S; }, get S() { return S; }, nets, gridStep, powerOpts, statusOf, todos, bldGroups, bldRow, extend, wireAhead, connectHere, inCap, wouldUse, wouldStarve, mk, price, RECIPES, ITEMS, ORDERS, orderAt, storeCap, ui, advance, choose, menu, todos, advise, sel, SPACING };
+  module.exports = { STOCKS, STOCK_STEP, STOCK_N, exchAt, stockList, invested, STAGES, SCAN, COMP, BEAM, COMP_TIME, compNeed, compFlops, flops, PROJ_UNLOCK, spaceAt, UP_TIME, WORLD_B, upSent, upRate, upNeed, bytes, watts, stalled, nets, goodS, TYPE, K, runLoad, runsAt, connectLock, wireLock, statusLine, ACH, achCheck, achRebase, fastKey, get player() { return player; }, set player(p) { player = p; }, beltUse, wireRuns, quotaNow, init(seed) { S = newGame(seed); return S; }, windNow, load(d) { S = d; powerMigrate(); return S; }, get S() { return S; }, nets, gridStep, powerOpts, statusOf, todos, bldGroups, bldRow, extend, wireAhead, connectHere, inCap, wouldUse, wouldStarve, mk, price, RECIPES, ITEMS, ORDERS, orderAt, storeCap, ui, advance, choose, menu, todos, advise, sel, SPACING };
 }
