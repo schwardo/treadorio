@@ -550,7 +550,8 @@ function achRebase() {
    wherever you are, so pacing up and down beside the building changes nothing. The steps depend only on
    the seed and how many there have been, so reloading a save does not roll them again. Each stock has
    its own swing and a small upward drift. S.stk holds it all: n steps taken, px prices, own shares held,
-   paid what they cost, was the prices over the last minute. Shares outlive the building. */
+   paid what they cost, won what past sales made (missing until the first), lots the purchases
+   behind the shares held, as [step, shares, price], was the prices over the last minute. Shares outlive the building. */
 const STOCKS = [   // [ticker, company, opening price, drift and swing per minute]
   ['BELT', 'Beltway Freight', 100, 0.002, 0.02], ['BRIK', 'Brickworks United', 40, 0.002, 0.025], ['PIPE', 'Piper Plumbing', 65, 0.0025, 0.03],
   ['VOLT', 'Volt and Sons', 80, 0.003, 0.04], ['GEAR', 'Gearhart Motors', 120, 0.003, 0.045], ['GUST', 'Windfall Power', 30, 0.0035, 0.05],
@@ -565,12 +566,32 @@ function stockTick(dt) {
   const k = S.stk; if (!k) return;
   for (k.acc += dt; k.acc >= STOCK_STEP; k.acc -= STOCK_STEP) {
     k.was.push([...k.px]); if (k.was.length > STOCK_WAS) k.was.shift();
-    const roll = dice(S.seed || 0, STOCK_DICE + k.n++), f = STOCK_STEP / 60;
-    STOCKS.forEach(([, , , drift, swing], i) => {
-      const z = Math.sqrt(-2 * Math.log(1 - roll())) * Math.cos(2 * Math.PI * roll());
-      k.px[i] = Math.max(1, Math.min(1e6, k.px[i] * Math.exp((drift - swing * swing / 2) * f + swing * Math.sqrt(f) * z)));
-    });
+    stockStep(k.px, k.n++);
   }
+}
+// Moves the prices px on by step number n.
+function stockStep(px, n) {
+  const roll = dice(S.seed || 0, STOCK_DICE + n), f = STOCK_STEP / 60;
+  STOCKS.forEach(([, , , drift, swing], i) => {
+    const z = Math.sqrt(-2 * Math.log(1 - roll())) * Math.cos(2 * Math.PI * roll());
+    px[i] = Math.max(1, Math.min(1e6, px[i] * Math.exp((drift - swing * swing / 2) * f + swing * Math.sqrt(f) * z)));
+  });
+}
+// Every price each stock has had, from step 0 to now. Worked out again from the seed, so no save holds it.
+let past = { of: null };
+function stockHist() {
+  const k = S.stk;
+  if (past.of !== k || past.n > k.n) past = { of: k, n: 0, px: STOCKS.map(q => q[2]), all: STOCKS.map(q => [q[2]]) };
+  while (past.n < k.n) { stockStep(past.px, past.n++); past.px.forEach((v, i) => past.all[i].push(v)); }
+  return past.all;
+}
+// Notes a purchase. Ones in the same step are one, and past LOTS the oldest two become one.
+const LOTS = 40;
+function stockLot(i, n) {
+  const k = S.stk; if (!k.lots) k.lots = STOCKS.map(() => []);
+  const a = k.lots[i], join = (p, q) => [p[0], p[1] + q[1], (p[1] * p[2] + q[1] * q[2]) / (p[1] + q[1])], lot = [k.n, n, k.px[i]], last = a[a.length - 1];
+  if (last && last[0] === k.n) a[a.length - 1] = join(last, lot); else a.push(lot);
+  if (a.length > LOTS) a.splice(0, 2, join(a[0], a[1]));
 }
 // The stocks the exchange trades at its level, which are the ones on show.
 const stockList = () => { const at = exchAt(); if (at < 0) return []; stockInit(); return STOCKS.map((_, i) => i).slice(0, STOCK_N[S.slots[at].m.level]); };
@@ -579,14 +600,18 @@ const stockUp = i => { const k = S.stk; return k.was.length ? k.px[i] / k.was[0]
 const stockPx = v => '$' + (v < 100 ? v.toFixed(2) : Math.round(v).toLocaleString('en-US')), signed = f => `${f < 0 ? 'down' : 'up'} ${Math.abs(100 * f).toFixed(1)}%`;
 function stockSell(i, n) {
   const k = S.stk, got = Math.floor(n * k.px[i]);
-  k.paid[i] = n >= k.own[i] ? 0 : k.paid[i] * (1 - n / k.own[i]); k.own[i] -= n; S.credits += got;
+  const cost = n >= k.own[i] ? k.paid[i] : k.paid[i] * n / k.own[i];
+  if (!k.won) k.won = STOCKS.map(() => 0);
+  k.won[i] += got - cost; k.paid[i] -= cost;
+  if (k.lots) k.lots[i] = n >= k.own[i] ? [] : k.lots[i].map(([at, c, v]) => [at, c * (1 - n / k.own[i]), v]);      // a part sale takes the same share of every purchase
+  k.own[i] -= n; S.credits += got;
 }
 const stockHeld = i => { const k = S.stk; return k.own[i] ? `You hold ${k.own[i].toLocaleString('en-US')}, worth ${money(stockWorth(i))}, ${signed(k.paid[i] ? stockWorth(i) / k.paid[i] - 1 : 0)} on what you paid` : 'You hold none'; };
 function stockMenu(i) {
   const k = stockInit(), own = k.own[i], half = Math.ceil(own / 2), stay = o => (o.stay = true, o);
   return { title: `${STOCKS[i][0]}, ${STOCKS[i][1]}: ${stockPx(k.px[i])}`, opts: [
     ...STOCK_BUY.map(usd => { const n = Math.max(1, Math.floor(usd / k.px[i])), cost = Math.ceil(n * k.px[i]);
-      return stay(opt(`Buy ${n.toLocaleString('en-US')} share${n === 1 ? '' : 's'} <small>About ${money(usd)} worth</small>`, cost, () => { k.own[i] += n; k.paid[i] += cost; })); }),
+      return stay(opt(`Buy ${n.toLocaleString('en-US')} share${n === 1 ? '' : 's'} <small>About ${money(usd)} worth</small>`, cost, () => { k.own[i] += n; k.paid[i] += cost; stockLot(i, n); })); }),
     stay(opt(`Sell half${own ? ` <small>${half.toLocaleString('en-US')} for ${money(half * k.px[i])}</small>` : ''}`, 0, () => stockSell(i, half), own ? null : 'You hold none')),
     stay(opt(`Sell all${own ? ` <small>${own.toLocaleString('en-US')} for ${money(own * k.px[i])}</small>` : ''}`, 0, () => stockSell(i, own), own ? null : 'You hold none'))] };
 }
@@ -2098,6 +2123,101 @@ function drawPower() {
   if (hover) text(`${((n - 1 - show) * BUCKET / 60).toFixed(1)} min ago`, gx + gw - 8, py - 2, small, css.ink, 'right');
 }
 
+/* ---------- investments page (I) ----------
+   A tile for each stock the exchange lists, and any other you hold: the shares you have, the average price
+   paid, the price now and what the stock has made or lost you in all (the gain on the shares held plus what
+   past sales of it made), over a chart of its price with a mark wherever you bought shares you still hold. */
+function holdings() {
+  const k = S.stk; if (!k) return { rows: [], gone: 0, worth: 0, paid: 0, total: 0 };
+  const won = i => k.won ? k.won[i] : 0, ids = STOCKS.map((_, i) => i), rows = ids.filter(i => k.own[i] > 0).map(i => {
+    const worth = stockWorth(i), open = worth - k.paid[i];
+    return { i, own: k.own[i], avg: k.paid[i] / k.own[i], px: k.px[i], worth, open, won: won(i), total: open + won(i) };
+  });
+  const sum = f => rows.reduce((n, r) => n + f(r), 0), gone = ids.filter(i => !k.own[i]).reduce((n, i) => n + won(i), 0);
+  return { rows, gone, worth: sum(r => r.worth), open: sum(r => r.open), won: sum(r => r.won) + gone, total: sum(r => r.total) + gone };
+}
+const gain = v => { const n = Math.round(v); return (n > 0 ? '+' : n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US'); };
+// The grid for n tiles in a w by h space that gives them the best room for a chart.
+function investCols(n, w, h, gap) {
+  let best = 1, top = -1;
+  for (let c = 1; c <= Math.min(n, 5); c++) {
+    const r = Math.ceil(n / c), cw = (w - (c - 1) * gap) / c, ch = (h - (r - 1) * gap) / r, room = Math.min(cw / 1.7, ch) * (cw < 220 ? 0.3 : 1);
+    if (room > top) { top = room; best = c; }
+  }
+  return best;
+}
+const CHART_MIN = 20, PRICE_C = '#5ab4e5';      // a chart goes back 20 minutes, or further to take in every purchase
+function drawInvest() {
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = css.floor; ctx.fillRect(0, 0, w, h);
+  ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.setLineDash([]);
+  const text = (t, x, y, font, color, align, maxW) => { ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align || 'left'; ctx.fillText(t, x, y, maxW); };
+  const wide = t => ctx.measureText(t).width, tone = v => Math.round(v) > 0 ? css.ok : Math.round(v) < 0 ? css.bad : css.dim;
+  const pad = 18, small = `400 14px ${css.body}`, body = `400 16px ${css.body}`, strong = `600 16px ${css.body}`;
+  text('INVESTMENTS', pad, 24, `20px ${css.display}`, css.ink); let tx = pad + wide('INVESTMENTS') + 28;
+  if (ui.paused) text(STOP_MSG, w - pad, 24, strong, css.bad, 'right', w * 0.3);
+  const k = S.stk, listed = stockList(), ids = STOCKS.map((_, i) => i).filter(i => listed.includes(i) || (k && k.own[i] > 0));
+  if (!ids.length) {
+    text(k ? 'Build a stock exchange to trade again.' : `Shares are traded at a stock exchange, which opens at order ${PROJ_UNLOCK + 1}.`, w / 2, h / 2, `600 18px ${css.body}`, css.dim, 'center', w - 2 * pad);
+    return;
+  }
+  const H = holdings(), by = {}; H.rows.forEach(r => { by[r.i] = r; });
+  for (const [t, v, c] of [['Shares worth', money(H.worth), css.ink], ['Total P&L', gain(H.total), tone(H.total)]]) {
+    text(t, tx, 25, body, css.dim); tx += wide(t) + 8; text(v, tx, 25, strong, c); tx += wide(v) + 24;
+  }
+  const key = h >= 330, gy = key ? 66 : 44, room = h - gy - 10;
+  if (key) {
+    ctx.fillStyle = css.haz; ctx.beginPath(); ctx.arc(pad + 6, 48, 5, 0, 7); ctx.fill(); text('where you bought shares you hold', pad + 20, 49, small, css.dim); const x = pad + 20 + wide('where you bought shares you hold') + 22;
+    ctx.strokeStyle = css.haz; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(x, 48); ctx.lineTo(x + 24, 48); ctx.stroke(); ctx.setLineDash([]); text('average price paid', x + 32, 49, small, css.dim);
+  }
+  const all = stockHist(), n = k.n, grid = (c, g) => { const rows = Math.ceil(ids.length / c); return { cols: c, gap: g, ch: (room - (rows - 1) * g) / rows }; };
+  // tiles too short to have the chart under the figures have it beside them, without its scale
+  let G = grid(investCols(ids.length, w - 2 * pad, room, 12), 12); const flat = G.ch < 84; if (flat) G = grid(Math.max(1, Math.min(4, Math.floor((w - 2 * pad) / 330))), 6);
+  const { cols, gap, ch } = G;
+  ids.forEach((i, t) => {
+    // the last row's tiles widen to fill it
+    const row = Math.floor(t / cols), inRow = Math.min(cols, ids.length - row * cols), cw = (w - 2 * pad - (inRow - 1) * gap) / inRow, x = pad + (t % cols) * (cw + gap), y = gy + row * (ch + gap);
+    const r = by[i], won = k.won ? k.won[i] : 0, d = stockWay(i), lots = (k.lots && k.lots[i]) || [];
+    ctx.fillStyle = css.floor2; ctx.fillRect(x, y, cw, ch);
+    const fw = flat ? 215 : cw, y1 = flat ? y + ch / 2 - 9 : y + 16, y2 = flat ? y + ch / 2 + 10 : y + 36;      // the figures' width, and their two lines
+    // its name and price, then what you hold of it
+    const px$ = stockPx(k.px[i]) + (d > 0 ? ' \u25b2' : d < 0 ? ' \u25bc' : ''); text(px$, x + fw - 10, y1, strong, d > 0 ? css.ok : d < 0 ? css.bad : css.ink, 'right'); const pw$ = wide(px$);
+    text(STOCKS[i][0], x + 10, y1, strong, r ? css.haz : css.ink); const nw = wide(STOCKS[i][0]);
+    if (!flat) text(STOCKS[i][1], x + 18 + nw, y1 + 1, small, css.dim, 'left', fw - 38 - nw - pw$);
+    const tot = r ? r.total : won, pl$ = r || Math.round(won) ? `P&L ${gain(tot)}` : ''; text(pl$, x + fw - 10, y2, strong, tone(tot), 'right'); const plW = wide(pl$);
+    const own = !r ? 'None held' : `${r.own.toLocaleString('en-US')} at avg ${stockPx(r.avg)}`, more = r ? `${own}, worth ${money(r.worth)}` : own;
+    ctx.font = small; text(wide(more) <= fw - 30 - plW ? more : own, x + 10, y2 + 1, small, r ? css.ink : css.dim, 'left', fw - 30 - plW);
+    // the chart, on its own price scale
+    const foot = !flat && ch >= 118 ? 20 : 8, px = x + (flat ? fw + 4 : 50), py = y + (flat ? 7 : 54), pw = x + cw - 14 - px, ph = y + ch - foot - py; if (ph < 8 || pw < 20) return;
+    if (n < 1) { text('Walk to fill this in.', x + cw / 2, py + ph / 2, small, css.dim, 'center'); return; }
+    const from = Math.max(0, Math.min(n - CHART_MIN * 60 / STOCK_STEP, ...lots.map(q => q[0]))), span = n - from, line = all[i], fix = k.px[i] / line[n], at = q => line[q] * fix;
+    let lo = Infinity, hi = 0; for (let q = from; q <= n; q++) { lo = Math.min(lo, at(q)); hi = Math.max(hi, at(q)); }
+    if (r) { lo = Math.min(lo, r.avg); hi = Math.max(hi, r.avg); }
+    const air = Math.max((hi - lo) * 0.06, hi * 0.002); lo -= air; hi += air;
+    const xi = q => px + pw * (q - from) / span, yi = v => py + ph * (hi - v) / (hi - lo);
+    for (const v of [hi, lo]) { ctx.fillStyle = css.joint; ctx.fillRect(px, yi(v) - 0.5, pw, 1); if (!flat) text(stockPx(v), px - 6, yi(v) + (v === hi ? 3 : -3), small, css.dim, 'right', 42); }
+    if (foot === 20) { const m = span * STOCK_STEP / 60; text(m >= 1 ? `${Math.round(m)} min ago` : `${Math.round(m * 60)} s ago`, px, y + ch - 10, small, css.dim); text('now', px + pw, y + ch - 10, small, css.dim, 'right'); }
+    if (r) { ctx.strokeStyle = css.haz; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(px, yi(r.avg)); ctx.lineTo(px + pw, yi(r.avg)); ctx.stroke(); ctx.setLineDash([]); }
+    const skip = Math.max(1, Math.floor(span / pw)); ctx.strokeStyle = PRICE_C; ctx.lineWidth = 2; ctx.beginPath();
+    for (let q = from; q < n; q += skip) ctx.lineTo(xi(q), yi(at(q))); ctx.lineTo(xi(n), yi(at(n))); ctx.stroke();
+    for (const [q, , v] of lots) { ctx.fillStyle = css.haz; ctx.strokeStyle = '#14171a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(xi(q), Math.max(py, Math.min(py + ph, yi(v))), 5, 0, 7); ctx.fill(); ctx.stroke(); }
+    // how many shares each purchase was, where there is room to say so
+    const said = []; if (ph >= 50) for (const [q, c, v] of [...lots].reverse()) {
+      const s = `+${Math.round(c).toLocaleString('en-US')}`; ctx.font = `600 14px ${css.body}`; const sw = wide(s), sx = Math.max(px, Math.min(px + pw - sw, xi(q) - sw / 2)), sy = yi(v) - 14 < py + 6 ? yi(v) + 15 : yi(v) - 14;
+      const box = { x: sx - 3, y: sy - 8, w: sw + 6, h: 16 }; if (said.some(b => hits(b, box)) || lots.some(b => b[0] !== q && hits(box, { x: xi(b[0]) - 6, y: yi(b[2]) - 6, w: 12, h: 12 }))) continue; said.push(box);
+      ctx.fillStyle = 'rgba(21,24,27,.8)'; ctx.fillRect(box.x, box.y, box.w, box.h); text(s, sx, sy + 1, `600 14px ${css.body}`, css.haz);
+    }
+    // under the mouse: the price then, or the purchase there
+    if (ui.mx != null && ui.mx >= px - 4 && ui.mx <= px + pw + 4 && ui.my >= y && ui.my <= y + ch) {
+      const q = Math.max(from, Math.min(n, Math.round(from + span * (ui.mx - px) / pw))), lot = lots.find(b => Math.abs(xi(b[0]) - ui.mx) <= 6), qq = lot ? lot[0] : q, ago = (n - qq) * STOCK_STEP / 60;
+      const s = `${lot ? `Bought at ${stockPx(lot[2])}` : stockPx(at(q))}, ${ago.toFixed(1)} min ago`; ctx.fillStyle = css.ink; ctx.fillRect(xi(qq) - 0.5, py, 1, ph);
+      ctx.font = strong; const sw = wide(s), sx = Math.max(px, Math.min(px + pw - sw, xi(qq) - sw / 2)); ctx.fillStyle = '#15181b'; ctx.fillRect(sx - 5, py + ph - 20, sw + 10, 20); text(s, sx, py + ph - 9, strong, css.ink);
+    }
+  });
+}
+
 /* ---------- achievements page ---------- */
 function drawGoals() {
   const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
@@ -2140,6 +2260,7 @@ function render() {
   put('statsBtn', (S.view === 'stats' ? 'Hide production charts' : 'Production charts') + ' <kbd>P</kbd>');
   put('techBtn', (S.view === 'tech' ? 'Hide tech tree' : 'Tech tree') + ' <kbd>T</kbd>');
   put('powerBtn', (S.view === 'power' ? 'Hide power' : 'Power') + ' <kbd>E</kbd>');
+  put('investBtn', (S.view === 'invest' ? 'Hide investments' : 'Investments') + ' <kbd>I</kbd>');
   put('goalsBtn', (S.view === 'goals' ? 'Hide achievements' : 'Achievements') + ' <kbd>G</kbd>');
   put('sPace', S.mph.toFixed(1) + ' mph' + (ui.fast ? ' &times;4' : ''));
   const pay = walkPay();
@@ -2514,7 +2635,7 @@ function moveLoad() {
 }
 // V swaps the overhead map and the walking view. P opens the production charts and T the tech
 // tree; the same key again (or V) goes back to whichever of the two views you were on.
-const isPage = () => S.view === 'stats' || S.view === 'tech' || S.view === 'power' || S.view === 'goals';
+const isPage = () => S.view === 'stats' || S.view === 'tech' || S.view === 'power' || S.view === 'goals' || S.view === 'invest';
 function toggleView() { S.view = isPage() ? S.back || 'top' : S.view === 'fp' ? 'top' : 'fp'; save(); }
 function togglePage(pg) { if (S.view === pg) S.view = S.back || 'top'; else { if (!isPage()) S.back = S.view === 'fp' ? 'fp' : 'top'; S.view = pg; } save(); }
 // Keep the screen on while walking: a tablet otherwise dims and locks with no touch for a minute
@@ -2581,6 +2702,7 @@ function boot(saved) {
     else if (k === 't') togglePage('tech');
     else if (k === 'e') togglePage('power');
     else if (k === 'g') togglePage('goals');
+    else if (k === 'i') togglePage('invest');
     else if (k === 'l') wireAhead();
     else if (k === 'c') connectHere();
     else if (k === 'v') toggleView();
@@ -2603,6 +2725,7 @@ function boot(saved) {
   $('statsBtn').addEventListener('click', () => { togglePage('stats'); $('statsBtn').blur(); });
   $('techBtn').addEventListener('click', () => { togglePage('tech'); $('techBtn').blur(); });
   $('powerBtn').addEventListener('click', () => { togglePage('power'); $('powerBtn').blur(); });
+  $('investBtn').addEventListener('click', () => { togglePage('invest'); $('investBtn').blur(); });
   $('goalsBtn').addEventListener('click', () => { togglePage('goals'); $('goalsBtn').blur(); });
   // Only for a copy of the page away from the site, which has no landing page to start a new game from.
   $('reset').addEventListener('click', () => {
@@ -2626,7 +2749,7 @@ function boot(saved) {
   const frame = now => {
     let rem = Math.min(0.25, (now - prev) / 1000) * (ui.fast ? 4 : 1); prev = now;
     if (!ui.paused) while (rem > 1e-6) { const h = Math.min(0.1, rem); advance(h); rem -= h; }
-    render(); if (S.view === 'fp') drawFP(); else if (S.view === 'stats') drawStats(); else if (S.view === 'tech') drawTech(); else if (S.view === 'power') drawPower(); else if (S.view === 'goals') drawGoals(); else draw();
+    render(); if (S.view === 'fp') drawFP(); else if (S.view === 'stats') drawStats(); else if (S.view === 'tech') drawTech(); else if (S.view === 'power') drawPower(); else if (S.view === 'goals') drawGoals(); else if (S.view === 'invest') drawInvest(); else draw();
     if (S.view !== 'top' && S.view) placeToast(null);
     const idle = ui.paused && ui.bld == null;          // the picked building's frame breathes, so it keeps the full rate
     schedule(now + 1000 / (idle ? IDLE_FPS : FPS) - 3);  // 3 ms early: the animation frame then waits for the next refresh
@@ -2649,5 +2772,5 @@ if (typeof document !== 'undefined') {
   const hot = window.claude && window.claude.hot;
   if (hot && hot.ready) hot.ready(d => boot(fresh ? null : d)); else boot(fresh ? null : hot && hot.data);
 } else {
-  module.exports = { STOCKS, STOCK_STEP, STOCK_N, exchAt, stockList, invested, STAGES, SCAN, COMP, BEAM, COMP_TIME, compNeed, compFlops, flops, PROJ_UNLOCK, spaceAt, UP_TIME, WORLD_B, upSent, upRate, upNeed, bytes, watts, stalled, nets, goodS, TYPE, K, runLoad, runsAt, connectLock, wireLock, statusLine, ACH, achCheck, achRebase, fastKey, get player() { return player; }, set player(p) { player = p; }, beltUse, wireRuns, quotaNow, init(seed) { S = newGame(seed); return S; }, windNow, load(d) { S = d; powerMigrate(); return S; }, get S() { return S; }, nets, gridStep, powerOpts, statusOf, todos, bldGroups, bldRow, extend, wireAhead, connectHere, inCap, wouldUse, wouldStarve, mk, price, RECIPES, ITEMS, ORDERS, orderAt, storeCap, ui, advance, choose, menu, todos, advise, sel, SPACING };
+  module.exports = { STOCKS, STOCK_STEP, STOCK_N, exchAt, stockList, invested, holdings, stockHist, STAGES, SCAN, COMP, BEAM, COMP_TIME, compNeed, compFlops, flops, PROJ_UNLOCK, spaceAt, UP_TIME, WORLD_B, upSent, upRate, upNeed, bytes, watts, stalled, nets, goodS, TYPE, K, runLoad, runsAt, connectLock, wireLock, statusLine, ACH, achCheck, achRebase, fastKey, get player() { return player; }, set player(p) { player = p; }, beltUse, wireRuns, quotaNow, init(seed) { S = newGame(seed); return S; }, windNow, load(d) { S = d; powerMigrate(); return S; }, get S() { return S; }, nets, gridStep, powerOpts, statusOf, todos, bldGroups, bldRow, extend, wireAhead, connectHere, inCap, wouldUse, wouldStarve, mk, price, RECIPES, ITEMS, ORDERS, orderAt, storeCap, ui, advance, choose, menu, todos, advise, sel, SPACING };
 }

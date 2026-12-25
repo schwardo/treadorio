@@ -43,7 +43,8 @@
   const slot = sl => obj(sl) && (sl.terrain === null || MINED.includes(sl.terrain)) && num(sl.amount) && maybe(sl.prospects, v => num(v, 0, 1000)) && (sl.m === null || machine(sl.m, sl));
 
   const each = (v, lo, hi, ok = num) => Array.isArray(v) && v.length === STOCKS && v.every(n => ok(n, lo, hi));
-  const shares = k => obj(k) && whole(k.n, 0, 1e9) && num(k.acc, 0, 100) && each(k.px, 1, 1e6) && each(k.own, 0, 1e9, whole) && each(k.paid, 0)
+  const shares = k => obj(k) && whole(k.n, 0, 1e9) && num(k.acc, 0, 100) && each(k.px, 1, 1e6) && each(k.own, 0, 1e9, whole) && each(k.paid, 0) && maybe(k.won, v => each(v))
+    && maybe(k.lots, v => Array.isArray(v) && v.length === STOCKS && v.every(a => Array.isArray(a) && a.length <= 40 && a.every(q => Array.isArray(q) && q.length === 3 && whole(q[0], 0, k.n) && num(q[1], 0, 1e9) && num(q[2], 1, 1e6))))
     && Array.isArray(k.was) && k.was.length <= 100 && k.was.every(w => each(w, 1, 1e6));
 
   function good(S) {

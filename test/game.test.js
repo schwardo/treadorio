@@ -303,3 +303,31 @@ test('achievements for $25,000 in cash and $100,000 in shares', () => {
   S.credits = 25000; assert.equal(by('cash').have(), 25000); assert.equal(by('invest').have(), 0); assert.equal(by('invest').name, 'Wolf of Belt Street');
   S.slots[3].terrain = null; S.slots[3].m = g.mk('exchange'); g.stockList(); S.stk.own[0] = 1000; assert.equal(by('invest').have(), 100000);
 });
+
+test('the investments page: average price paid, and profit and loss on shares held and sold', () => {
+  const g = loadGame(), S = g.init(3), { ui, choose } = g, P = 3;
+  assert.deepEqual(g.holdings().rows, []);
+  S.slots[P].terrain = null; S.slots[P].m = g.mk('exchange'); S.pos = P * g.SPACING; S.credits = 50000; g.stockList();
+  const cash = S.credits; ui.sub = 'stock'; ui.stock = 0;
+  S.stk.px[0] = 100; choose(1); S.stk.px[0] = 200; choose(1);                       // 100 at $100, then 50 at $200
+  let [r] = g.holdings().rows; assert.equal(r.own, 150); assert.ok(Math.abs(r.avg - 20000 / 150) < 1e-9); assert.equal(r.total, 10000);
+  choose(2); [r] = g.holdings().rows; assert.equal(r.own, 75); assert.ok(Math.abs(r.avg - 20000 / 150) < 1e-9);    // selling half leaves the average alone
+  assert.ok(Math.abs(r.won - 5000) < 1e-6); assert.ok(Math.abs(r.total - 10000) < 1e-6); assert.equal(good(copy(S)), true);
+  S.stk.px[0] = 50; assert.ok(Math.abs(g.holdings().rows[0].total - (S.credits + g.invested() - cash)) < 1e-6);
+  choose(3); const h = g.holdings(); assert.equal(h.rows.length, 0); assert.ok(Math.abs(h.total - (S.credits - cash)) < 1e-6);
+  S.stk.won = [1]; assert.equal(good(copy(S)), false);
+});
+
+test('price history is rebuilt from the seed, and purchases are kept until their shares are sold', () => {
+  const g = loadGame(), S = g.init(9), { ui, choose, advance } = g, P = 3, near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ${b}`);
+  S.slots[P].terrain = null; S.slots[P].m = g.mk('exchange'); S.credits = 1e6; g.stockList();
+  const seen = [S.stk.px[4]]; for (let i = 0; i < 3000; i++) { const n = S.stk.n; advance(0.1); if (S.stk.n > n) seen.push(S.stk.px[4]); if (i === 1500) g.stockHist(); }
+  assert.deepEqual(g.stockHist()[4], seen); g.load(copy(S)); assert.deepEqual(g.stockHist()[4], seen);
+  const T = g.S, buy = i => { T.pos = P * g.SPACING; ui.sub = 'stock'; ui.stock = 0; choose(i); }, at = T.stk.n;
+  buy(0); buy(0); assert.equal(T.stk.lots[0].length, 1); assert.equal(T.stk.lots[0][0][0], at); assert.equal(T.stk.lots[0][0][1], T.stk.own[0]);
+  for (let i = 0; i < 60; i++) advance(0.1); buy(1); assert.equal(T.stk.lots[0].length, 2);
+  buy(2); near(T.stk.lots[0].reduce((n, q) => n + q[1], 0), T.stk.own[0]); assert.equal(good(copy(T)), true);
+  buy(3); assert.deepEqual(T.stk.lots[0], []);
+  for (let j = 0; j < 45; j++) { for (let i = 0; i < 51; i++) advance(0.1); buy(0); } assert.equal(T.stk.lots[0].length, 40); near(T.stk.lots[0].reduce((n, q) => n + q[1], 0), T.stk.own[0]); assert.equal(good(copy(T)), true);
+  for (const bad of [[1, 2], ['x', 1, 1], [1e8, 1, 1], [1, 1, null]]) { const s = copy(T); s.stk.lots[0][0] = bad; assert.equal(good(s), false); }
+});
