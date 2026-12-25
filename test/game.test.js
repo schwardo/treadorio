@@ -253,3 +253,19 @@ test('nothing gives the special project away before a player sees it', () => {
   S.slots[P].m = game.mk('space'); game.ui.sub = null;
   assert.doesNotMatch(JSON.stringify(game.menu()) + game.statusOf(P) + game.bldRow(game.bldGroups().find(g => g.type === 'space')), told);
 });
+
+test('F asks once in each game, and then turns achievements off there for good', () => {
+  const game = loadGame(), { ui } = game, now = Date.now; let t = 1e12; Date.now = () => t;
+  try {
+    let S = game.init(); game.player = { ach: {} };
+    game.fastKey(); assert.equal(ui.fast, false); assert.equal(S.sped, undefined); assert.match(ui.msg, /achievements.*again/);
+    t += 7000; game.fastKey(); assert.equal(ui.fast, false);        // too late to be an answer, so it asks again
+    S.order = game.orderAt(1); game.achCheck(); assert.deepEqual(Object.keys(game.player.ach), ['order1']);   // asking costs nothing
+    t += 1000; game.fastKey(); assert.equal(ui.fast, true); assert.equal(S.sped, true);
+    S.soldFor = 600; game.achCheck(); assert.deepEqual(Object.keys(game.player.ach), ['order1']);             // what was earned stays
+    t += 9000; game.fastKey(); assert.equal(ui.fast, false); game.fastKey(); assert.equal(ui.fast, true);     // no more questions
+    assert.equal(good(copy(S)), true); game.load(copy(S)); game.achRebase(); assert.equal(game.S.sped, true); // nor does a copy start clean
+    S = game.init(); S.soldFor = 600; game.achCheck(); assert.ok('sell1' in game.player.ach);                 // another game is unaffected
+  } finally { Date.now = now; }
+  const S = copy(game.init()); S.sped = 'yes'; assert.equal(good(S), false);
+});

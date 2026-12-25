@@ -360,7 +360,7 @@ function connectHere() {
 // and money comes only from orders and markets.
 const CLIMB_PAY = 5, MAX_INCLINE = 15;
 const walkPay = () => S.mph * 0.44704 * 60 * (S.incline || 0) / 100 * CLIMB_PAY;     // $ per minute of walking
-const ui = { bld: null, sub: null, lastSel: -1, paused: true, fast: false, msg: '', msgT: 0, session: 0, armed: 0, couriers: [], wonT: null };
+const ui = { bld: null, sub: null, lastSel: -1, paused: true, fast: false, fastAsk: 0, msg: '', msgT: 0, session: 0, armed: 0, couriers: [], wonT: null };
 const loopLen = () => S.slots.length * SPACING;
 const sel = () => mod(Math.round(S.pos / SPACING), S.slots.length);
 const outOf = sl => sl.m.type === 'mine' ? sl.terrain : sl.m.recipe;
@@ -514,11 +514,26 @@ function soldInit() { if (S.soldFor == null) S.soldFor = S.slots.reduce((n, sl) 
 // Looked at once a second while walking.
 function achCheck() {
   soldInit();
-  if (!player) return;
+  if (!player || S.sped) return;
   const got = ACH.filter(a => player.ach[a.id] == null && !achLost(a) && achMet(a));
   for (const a of got) player.ach[a.id] = Date.now();
   if (got.length === 1) flash(`Achievement: ${got[0].name}. ${got[0].what}.`);
   else if (got.length) flash(`Achievements: ${got.map(a => a.name).join(', ')}.`);
+}
+// F runs the game at 4x, which ends achievements in this factory for good (S.sped, saved with it and
+// kept by its copies). So the first press only says so, and a second while that is showing does it.
+const FAST_ASK = 6000;
+function fastKey() {
+  if (!S.sped) {
+    if (Date.now() - ui.fastAsk >= FAST_ASK) {
+      ui.fastAsk = Date.now();
+      tell('F runs the game at 4 times speed. Using it turns off achievements in this game for good. Press F again to go ahead.');
+      return;
+    }
+    S.sped = true; ui.fastAsk = 0; save();
+    tell('Running at 4 times speed. Achievements are now off in this game. Press F for normal speed.');
+  }
+  ui.fast = !ui.fast;
 }
 // Make S, a factory from elsewhere, count for achievements only from here on.
 function achRebase() {
@@ -2010,13 +2025,14 @@ function drawGoals() {
   const cw = (w - 2 * pad - (cols - 1) * gap) / cols, ch = Math.min(92, (h - top - 12 - (rows - 1) * gap) / rows), k = Math.min(1, ch / 76);
   text(player ? `ACHIEVEMENTS   ${achCount()} / ${ACH.length}` : 'ACHIEVEMENTS', pad, 26, `20px ${css.display}`, css.ink);
   if (!player) text(ONLINE ? 'Sign in to earn these. The link is at the top right.' : 'These are earned with an account at treador.io.', w / 2, 26, `600 16px ${css.body}`, css.haz, 'center', w * 0.5);
-  if (ui.paused && player) text(STOP_MSG, w - pad, 26, `600 16px ${css.body}`, css.bad, 'right', w * 0.5);
+  if (player && S.sped) text('Off in this game: it has been run at 4 times speed.', w - pad, 26, `600 16px ${css.body}`, css.haz, 'right', w * 0.5);
+  else if (ui.paused && player) text(STOP_MSG, w - pad, 26, `600 16px ${css.body}`, css.bad, 'right', w * 0.5);
   ACH.forEach((a, i) => {
-    const x = pad + Math.floor(i / rows) * (cw + gap), y = top + (i % rows) * (ch + gap), at = player && player.ach[a.id], done = at != null, lost = !done && achLost(a);
+    const x = pad + Math.floor(i / rows) * (cw + gap), y = top + (i % rows) * (ch + gap), at = player && player.ach[a.id], done = at != null, lost = !done && (S.sped || achLost(a));
     const need = achNeed(a), have = Math.min(need, a.have()), fmt = a.fmt || String, ix = x + 14, iw = cw - 28;
     ctx.fillStyle = css.floor2; ctx.fillRect(x, y, cw, ch);
     ctx.fillStyle = done ? css.haz : css.joint; ctx.fillRect(x, y, 5, ch);
-    const note = done ? `Earned ${new Date(at).toLocaleDateString()}` : !player ? '' : lost ? 'Already met when imported' : `${fmt(have)} / ${fmt(need)}`, nf = `600 ${Math.round(15 * k)}px ${css.body}`;
+    const note = done ? `Earned ${new Date(at).toLocaleDateString()}` : !player ? '' : lost ? (S.sped ? 'Off in this game' : 'Already met when imported') : `${fmt(have)} / ${fmt(need)}`, nf = `600 ${Math.round(15 * k)}px ${css.body}`;
     ctx.font = nf; const nw = ctx.measureText(note).width;
     text(note, x + cw - 14, y + ch * 0.27, nf, done ? css.haz : css.dim, 'right');
     text(a.name, ix, y + ch * 0.27, `600 ${Math.round(19 * k)}px ${css.body}`, css.ink, 'left', iw - nw - 10);
@@ -2176,7 +2192,7 @@ async function cloudPush() {
 }
 // Put a save from the server in place of what this browser holds.
 // Swap the factory being played for another one, stopped.
-function swap(d) { S = d; powerMigrate(); ui.paused = true; ui.sub = ui.bld = null; ui.lastSel = -1; ui.session = 0; }
+function swap(d) { S = d; powerMigrate(); ui.paused = true; ui.sub = ui.bld = null; ui.lastSel = -1; ui.session = 0; ui.fast = false; ui.fastAsk = 0; }
 function cloudApply(doc) {
   swap(doc.data.S); achTake(doc.data.ach);
   cloud.at = doc.at; cloud.stale = null; cloud.sent = JSON.stringify(cloudDoc()); save(); cloudRemember();
@@ -2443,6 +2459,7 @@ function boot(saved) {
     if (k === 'Escape' && !$('move').hidden) { moveToggle(false); e.target.blur(); e.preventDefault(); return; }
     if (!$('move').hidden && typing) return;
     if (typing) return;
+    if (k === 'f' && e.repeat) return;   // held down, it must not answer its own question
     if (act(k)) e.preventDefault();
   });
   // The touch bar: the same actions as the keys, for a tablet or a treadmill screen with no keyboard.
@@ -2475,7 +2492,7 @@ function boot(saved) {
       ui.msg = `Incline ${S.incline.toFixed(1)}%. ` + (pay ? `Walking pays $${pay.toFixed(1)} a minute at this pace.` : 'Walking pays nothing on the flat; money comes from orders and markets.');
       ui.msgT = Date.now(); save();
     }
-    else if (k === 'f') ui.fast = !ui.fast;
+    else if (k === 'f') fastKey();
     else if (k === 't') togglePage('tech');
     else if (k === 'e') togglePage('power');
     else if (k === 'g') togglePage('goals');
@@ -2547,5 +2564,5 @@ if (typeof document !== 'undefined') {
   const hot = window.claude && window.claude.hot;
   if (hot && hot.ready) hot.ready(d => boot(fresh ? null : d)); else boot(fresh ? null : hot && hot.data);
 } else {
-  module.exports = { STAGES, SCAN, COMP, BEAM, COMP_TIME, compNeed, compFlops, flops, PROJ_UNLOCK, spaceAt, UP_TIME, WORLD_B, upSent, upRate, upNeed, bytes, watts, stalled, nets, goodS, TYPE, K, runLoad, runsAt, connectLock, wireLock, statusLine, ACH, achCheck, achRebase, get player() { return player; }, set player(p) { player = p; }, beltUse, wireRuns, quotaNow, init(seed) { S = newGame(seed); return S; }, windNow, load(d) { S = d; powerMigrate(); return S; }, get S() { return S; }, nets, gridStep, powerOpts, statusOf, todos, bldGroups, bldRow, extend, wireAhead, connectHere, inCap, wouldUse, wouldStarve, mk, price, RECIPES, ITEMS, ORDERS, orderAt, storeCap, ui, advance, choose, menu, todos, advise, sel, SPACING };
+  module.exports = { STAGES, SCAN, COMP, BEAM, COMP_TIME, compNeed, compFlops, flops, PROJ_UNLOCK, spaceAt, UP_TIME, WORLD_B, upSent, upRate, upNeed, bytes, watts, stalled, nets, goodS, TYPE, K, runLoad, runsAt, connectLock, wireLock, statusLine, ACH, achCheck, achRebase, fastKey, get player() { return player; }, set player(p) { player = p; }, beltUse, wireRuns, quotaNow, init(seed) { S = newGame(seed); return S; }, windNow, load(d) { S = d; powerMigrate(); return S; }, get S() { return S; }, nets, gridStep, powerOpts, statusOf, todos, bldGroups, bldRow, extend, wireAhead, connectHere, inCap, wouldUse, wouldStarve, mk, price, RECIPES, ITEMS, ORDERS, orderAt, storeCap, ui, advance, choose, menu, todos, advise, sel, SPACING };
 }

@@ -52,7 +52,7 @@
       && maybe(S.seed, v => whole(v, 1, 2147483647))
       && num(S.credits) && num(S.walked, 0) && num(S.t, 0) && whole(S.ext, 0, 1000) && maybe(S.qlvl, v => num(v, -100, 100))
       && nums(S, ['scrapped', 'soldFor', 'exported', 'scrapT', 'scrapRun'])
-      && maybe(S.view, text) && maybe(S.back, text) && maybe(S.unl, obj) && maybe(S.scrapBy, counts)
+      && maybe(S.sped, v => typeof v === 'boolean') && maybe(S.view, text) && maybe(S.back, text) && maybe(S.unl, obj) && maybe(S.scrapBy, counts)
       && maybe(S.base, b => obj(b) && nums(b, ['orders', 'soldFor', 'exported', 'walked'])) && maybe(S.had, h => Array.isArray(h) && h.every(text))
       && maybe(S.proj, p => obj(p) && whole(p.stage, 0, 5) && counts(p.got) && nums(p, ['sent', 'laps', 'wait', 'have']) && maybe(p.v, v => whole(v, 1, 9)) && maybe(p.up, v => num(v, 0, 1e4)) && maybe(p.worlds, v => whole(v, 0, 1e6)) && maybe(p.hold, v => typeof v === 'boolean'))
       && maybe(S.stats, s => obj(s) && num(s.acc) && counts(s.made) && counts(s.used) && history(s.hist, b => obj(b) && counts(b.made) && counts(b.used)))
