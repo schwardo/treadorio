@@ -8,14 +8,16 @@
   document.querySelector('header').append(box);
   const $ = id => document.getElementById(id), say = text => { $('said').textContent = text; };
   $('signIn').href = '/api/auth/login?to=' + page;
-  fetch('/api/auth/me', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(me => {
-    if (!me) return;
+  const ready = new Promise(f => document.addEventListener('DOMContentLoaded', f));   // the page's own script is listening by then
+  fetch('/api/auth/me', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(async me => {
+    await ready;
+    if (!me) throw 0;
     const p = me.player;
     try { if (p) localStorage.setItem(HINT, JSON.stringify(p)); else localStorage.removeItem(HINT); } catch (e) {}
     $('who').textContent = p ? p.name : ''; $('who').title = p ? 'Signed in with ' + p.provider : '';
     $('who').hidden = $('signOut').hidden = !p; $('signIn').hidden = !!p || !me.providers.length;
     document.dispatchEvent(new CustomEvent('account', { detail: p }));
-  }).catch(() => {});
+  }).catch(async () => { await ready; document.dispatchEvent(new CustomEvent('noaccount')); });
   $('signOut').addEventListener('click', async () => {
     let ok = false; try { ok = (await fetch('/api/auth/logout', { method: 'POST' })).ok; } catch (e) {}
     if (!ok) { say('Could not reach the server. Try again.'); return; }

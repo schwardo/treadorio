@@ -63,6 +63,12 @@ ul.items svg{width:24px;height:24px;flex:none}
 ul.tiles canvas{width:48px;height:48px;flex:none}
 .sw.disc{width:14px;height:14px;margin-right:3px;border:0;border-radius:50%;background:var(--c)}
 .sw.disc:nth-last-of-type(1){margin-right:8px}
+/* while the game list loads: crates riding a belt. It holds back a moment, so a quick answer does not flash it. */
+#wait{margin:44px auto 0;color:var(--dim);animation:appear .2s .25s both}
+#wait .belt{width:240px;height:26px;margin:0 auto 10px;border-top:3px solid var(--joint);border-bottom:3px solid var(--joint);background:linear-gradient(90deg,transparent 14px,var(--haz) 14px 26px,transparent 26px) 0 50%/40px 12px repeat-x var(--floor2);animation:ride .9s linear infinite}
+@keyframes ride{to{background-position:40px 50%}}
+@keyframes appear{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){#wait .belt{animation:none}}
 #games{margin:44px auto 0;max-width:600px;text-align:left}
 #games ul{list-style:none;margin:0;padding:0}
 #games li{display:flex;margin:8px 0;background:var(--floor2);border:1px solid var(--joint);border-radius:4px}

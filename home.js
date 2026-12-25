@@ -29,11 +29,14 @@ function guest() {
   $('cont').hidden = $('note').hidden = !has; $('cont').href = 'play/' + (code ? '#' + code : '');
 }
 const about = g => `Order ${g.order}, ${(g.walked / 1609.344).toFixed(1)} mi walked, ${g.plots} plots`;
-async function account(p) {
+const failed = () => { $('wait').hidden = true; news('Your games could not be loaded. Reload the page to try again.'); };
+async function account(p, again) {
   $('cont').hidden = $('note').hidden = true;
-  let r = null; try { r = await fetch('/api/games', { cache: 'no-store' }); } catch (e) {}
-  if (!r || !r.ok) { news('Your games could not be loaded. Reload the page to try again.'); return; }
-  const { games } = await r.json(), ul = $('list'); ul.textContent = '';
+  if (!again) { $('games').hidden = true; $('wait').hidden = false; }   // again: the list is already up, so leave it there
+  let games = null; try { const r = await fetch('/api/games', { cache: 'no-store' }); if (r.ok) ({ games } = await r.json()); } catch (e) {}
+  if (!games) { failed(); return; }
+  $('wait').hidden = true;
+  const ul = $('list'); ul.textContent = '';
   for (const g of games) {
     const li = entry(g, 'Saved '), x = document.createElement('button');
     x.type = 'button'; x.textContent = '\u00d7'; x.title = 'Delete this game'; x.setAttribute('aria-label', 'Delete: ' + about(g));
@@ -57,10 +60,11 @@ async function remove(p, g) {
   let ok = false; try { ok = (await fetch(`/api/games?id=${g.id}&player=${p.id}`, { method: 'DELETE' })).ok; } catch (e) {}
   if (!ok) { news('That game could not be deleted. Reload the page and try again.'); return; }
   try { localStorage.removeItem('treadorio-game-' + g.id); } catch (e) {}
-  news(''); account(p);
+  news(''); account(p, true);
 }
-if (!saved('treadorio-player')) guest();   // else wait for the server, so the buttons do not jump
-document.addEventListener('account', e => { if (e.detail) account(e.detail); else guest(); });
+if (!saved('treadorio-player')) guest(); else $('wait').hidden = false;   // wait for the server, so the buttons do not jump
+document.addEventListener('account', e => { if (e.detail) account(e.detail); else { $('wait').hidden = true; guest(); } });
+document.addEventListener('noaccount', () => { if (!$('wait').hidden) failed(); });   // the server did not say who is signed in
 const said = { missing: 'That game is not in your account. It may have been deleted.', needed: 'Sign in to open that game.', nolink: 'Nothing is saved under that link.', offline: 'The server could not be reached, so that game could not be opened. Try again.' }[new URLSearchParams(location.search).get('why')];
 if (said) { news(said); history.replaceState(null, '', location.pathname); }
 window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });   // back from a game: show it as it is now
