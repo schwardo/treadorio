@@ -1467,8 +1467,11 @@ function drawSky(w, mid) {
 /* ---------- share prices, every stock the exchange trades, on show all the time: beside the sun and wind
    if there is room, or else in the other top corner, three to a column. In a window too narrow for either
    they go in a strip above the map (#ticks, filled by render). An arrow says which way each has gone over
-   the last minute, and yellow marks the ones you hold. ---------- */
+   the last minute, and a yellow name marks the ones you hold. The colour is how you are doing on it: see stockTone. ---------- */
 const TICK_W = 90;
+// 1 if the shares you hold are worth more than you paid, -1 if less, 0 if even or you hold none. Prices are
+// rounded against you to whole dollars when you trade, so within $1 is even.
+const stockTone = i => { const k = S.stk, d = k.own[i] ? stockWorth(i) - k.paid[i] : 0; return Math.abs(d) <= 1 ? 0 : Math.sign(d); };
 const stockWay = i => { const up = stockUp(i); return Math.abs(up) < 0.0005 ? 0 : Math.sign(up); };
 function drawTicker(w, mid) {
   const list = stockList(); ui.strip = false; if (!list.length) return null;
@@ -1479,16 +1482,16 @@ function drawTicker(w, mid) {
   ctx.save(); ctx.globalAlpha = 1; ctx.setLineDash([]); ctx.textBaseline = 'middle';
   ctx.fillStyle = 'rgba(21,24,27,.94)'; ctx.fillRect(x, y, bw, SKY_H);
   list.forEach((i, j) => {
-    const tx = x + 7 + Math.floor(j / 3) * TICK_W, ty = y + 9 + (j % 3) * 14.5, d = -stockWay(i);
+    const tx = x + 7 + Math.floor(j / 3) * TICK_W, ty = y + 9 + (j % 3) * 14.5, d = -stockWay(i), tone = stockTone(i);
     ctx.font = `600 13px ${css.body}`; ctx.textAlign = 'left'; ctx.fillStyle = S.stk.own[i] ? css.haz : css.ink; ctx.fillText(STOCKS[i][0], tx, ty, 34);
-    ctx.textAlign = 'right'; ctx.fillStyle = !d ? css.dim : d < 0 ? css.ok : css.bad; ctx.fillText(stockPx(S.stk.px[i]), tx + 73, ty, 39);
+    ctx.textAlign = 'right'; ctx.fillStyle = tone > 0 ? css.ok : tone < 0 ? css.bad : css.dim; ctx.fillText(stockPx(S.stk.px[i]), tx + 73, ty, 39);
     if (d) { ctx.beginPath(); ctx.moveTo(tx + 76, ty - d * 3); ctx.lineTo(tx + 84, ty - d * 3); ctx.lineTo(tx + 80, ty + d * 4); ctx.closePath(); ctx.fill(); }
   });
   ctx.restore();
   return { x, y, w: bw, h: SKY_H };
 }
-const stripHtml = () => stockList().map(i => { const d = stockWay(i);
-  return `<span${S.stk.own[i] ? ' class="own"' : ''}>${STOCKS[i][0]} <b class="${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${stockPx(S.stk.px[i])} ${d > 0 ? '&#9650;' : d < 0 ? '&#9660;' : ''}</b></span>`; }).join('');
+const stripHtml = () => stockList().map(i => { const d = stockWay(i), tone = stockTone(i);
+  return `<span${S.stk.own[i] ? ' class="own"' : ''}>${STOCKS[i][0]} <b class="${tone > 0 ? 'up' : tone < 0 ? 'down' : ''}">${stockPx(S.stk.px[i])} ${d > 0 ? '&#9650;' : d < 0 ? '&#9660;' : ''}</b></span>`; }).join('');
 /* ---------- the special project, drawn in the largest open space near the middle of the map ---------- */
 let siteSpot = { key: '' };
 function siteAt(g, plots) {
@@ -2179,11 +2182,11 @@ function drawInvest() {
   ids.forEach((i, t) => {
     // the last row's tiles widen to fill it
     const row = Math.floor(t / cols), inRow = Math.min(cols, ids.length - row * cols), cw = (w - 2 * pad - (inRow - 1) * gap) / inRow, x = pad + (t % cols) * (cw + gap), y = gy + row * (ch + gap);
-    const r = by[i], won = k.won ? k.won[i] : 0, d = stockWay(i), lots = (k.lots && k.lots[i]) || [];
+    const r = by[i], won = k.won ? k.won[i] : 0, d = stockWay(i), tint = stockTone(i), lots = (k.lots && k.lots[i]) || [];
     ctx.fillStyle = css.floor2; ctx.fillRect(x, y, cw, ch);
     const fw = flat ? 215 : cw, y1 = flat ? y + ch / 2 - 9 : y + 16, y2 = flat ? y + ch / 2 + 10 : y + 36;      // the figures' width, and their two lines
     // its name and price, then what you hold of it
-    const px$ = stockPx(k.px[i]) + (d > 0 ? ' \u25b2' : d < 0 ? ' \u25bc' : ''); text(px$, x + fw - 10, y1, strong, d > 0 ? css.ok : d < 0 ? css.bad : css.ink, 'right'); const pw$ = wide(px$);
+    const px$ = stockPx(k.px[i]) + (d > 0 ? ' \u25b2' : d < 0 ? ' \u25bc' : ''); text(px$, x + fw - 10, y1, strong, tint > 0 ? css.ok : tint < 0 ? css.bad : css.dim, 'right'); const pw$ = wide(px$);
     text(STOCKS[i][0], x + 10, y1, strong, r ? css.haz : css.ink); const nw = wide(STOCKS[i][0]);
     if (!flat) text(STOCKS[i][1], x + 18 + nw, y1 + 1, small, css.dim, 'left', fw - 38 - nw - pw$);
     const tot = r ? r.total : won, pl$ = r || Math.round(won) ? `P&L ${gain(tot)}` : ''; text(pl$, x + fw - 10, y2, strong, tone(tot), 'right'); const plW = wide(pl$);
@@ -2772,5 +2775,5 @@ if (typeof document !== 'undefined') {
   const hot = window.claude && window.claude.hot;
   if (hot && hot.ready) hot.ready(d => boot(fresh ? null : d)); else boot(fresh ? null : hot && hot.data);
 } else {
-  module.exports = { STOCKS, STOCK_STEP, STOCK_N, exchAt, stockList, invested, holdings, stockHist, STAGES, SCAN, COMP, BEAM, COMP_TIME, compNeed, compFlops, flops, PROJ_UNLOCK, spaceAt, UP_TIME, WORLD_B, upSent, upRate, upNeed, bytes, watts, stalled, nets, goodS, TYPE, K, runLoad, runsAt, connectLock, wireLock, statusLine, ACH, achCheck, achRebase, fastKey, get player() { return player; }, set player(p) { player = p; }, beltUse, wireRuns, quotaNow, init(seed) { S = newGame(seed); return S; }, windNow, load(d) { S = d; powerMigrate(); return S; }, get S() { return S; }, nets, gridStep, powerOpts, statusOf, todos, bldGroups, bldRow, extend, wireAhead, connectHere, inCap, wouldUse, wouldStarve, mk, price, RECIPES, ITEMS, ORDERS, orderAt, storeCap, ui, advance, choose, menu, todos, advise, sel, SPACING };
+  module.exports = { STOCKS, STOCK_STEP, STOCK_N, exchAt, stockList, invested, holdings, stockHist, stockTone, STAGES, SCAN, COMP, BEAM, COMP_TIME, compNeed, compFlops, flops, PROJ_UNLOCK, spaceAt, UP_TIME, WORLD_B, upSent, upRate, upNeed, bytes, watts, stalled, nets, goodS, TYPE, K, runLoad, runsAt, connectLock, wireLock, statusLine, ACH, achCheck, achRebase, fastKey, get player() { return player; }, set player(p) { player = p; }, beltUse, wireRuns, quotaNow, init(seed) { S = newGame(seed); return S; }, windNow, load(d) { S = d; powerMigrate(); return S; }, get S() { return S; }, nets, gridStep, powerOpts, statusOf, todos, bldGroups, bldRow, extend, wireAhead, connectHere, inCap, wouldUse, wouldStarve, mk, price, RECIPES, ITEMS, ORDERS, orderAt, storeCap, ui, advance, choose, menu, todos, advise, sel, SPACING };
 }

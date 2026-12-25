@@ -331,3 +331,11 @@ test('price history is rebuilt from the seed, and purchases are kept until their
   for (let j = 0; j < 45; j++) { for (let i = 0; i < 51; i++) advance(0.1); buy(0); } assert.equal(T.stk.lots[0].length, 40); near(T.stk.lots[0].reduce((n, q) => n + q[1], 0), T.stk.own[0]); assert.equal(good(copy(T)), true);
   for (const bad of [[1, 2], ['x', 1, 1], [1e8, 1, 1], [1, 1, null]]) { const s = copy(T); s.stk.lots[0][0] = bad; assert.equal(good(s), false); }
 });
+
+test('a price is green or red only for shares you hold, by what you paid for them', () => {
+  const g = loadGame(), S = g.init(4); S.slots[3].terrain = null; S.slots[3].m = g.mk('exchange'); S.pos = 3 * g.SPACING; S.credits = 1e6; g.stockList();
+  S.stk.px[0] = 87.67; assert.equal(g.stockTone(0), 0);
+  g.ui.sub = 'stock'; g.ui.stock = 0; g.choose(0); assert.equal(g.stockTone(0), 0);        // just bought: even
+  S.stk.px[0] = 90; assert.equal(g.stockTone(0), 1); S.stk.px[0] = 80; assert.equal(g.stockTone(0), -1); assert.equal(g.stockTone(1), 0);
+  g.choose(3); assert.equal(g.stockTone(0), 0);
+});
