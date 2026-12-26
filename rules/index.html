@@ -96,7 +96,7 @@
   </table>
 
   <h3>Buildings</h3>
-  <p>Each kind of building has its own picture. It moves while the building works and stands still when it doesn't. The depot's moves when it takes a delivery.</p>
+  <p>Each kind of building has its own picture, shown on its tile on the map and on both sides you can see in the walking view. It moves while the building works and stands still when it doesn't. The depot's moves when it takes a delivery.</p>
   <ul class="items tiles">
     <li><canvas data-tile="mine" width="96" height="96" aria-hidden="true"></canvas>mine</li>
     <li><canvas data-tile="smelter" width="96" height="96" aria-hidden="true"></canvas>smelter</li>
@@ -117,8 +117,8 @@
   <h3>Fill and deposits</h3>
   <table class="key">
     <tr><th>Colour</th><th>Means</th></tr>
-    <tr><td><span class="sw fill" style="--c:rgba(116,211,145,.45)"></span>Green fill</td><td>Only in the walking view. Rises from the bottom as a machine or mine works on its next item. In a market, it fills while the market waits to make its next sale.</td></tr>
-    <tr><td><span class="sw fill" style="--c:rgba(244,197,49,.45)"></span>Yellow fill</td><td>How full a warehouse is, in the walking view. On the map its crates show that, and a battery's bars show its charge.</td></tr>
+    <tr><td><span class="sw fill" style="--c:rgba(116,211,145,.45)"></span>Green fill</td><td>Only in the walking view, along the foot of the building. Grows toward the belt as a machine or mine works on its next item. In a market, it fills while the market waits to make its next sale.</td></tr>
+    <tr><td><span class="sw fill" style="--c:rgba(244,197,49,.45)"></span>Yellow fill</td><td>How full a warehouse is, along its foot in the walking view. Its crates show that too, and a battery's bars show its charge.</td></tr>
     <tr><td><span class="sw disc" style="--c:#7c95b4;opacity:0.55"></span><span class="sw disc" style="--c:#2e3237;opacity:0.9"></span><span class="sw disc" style="--c:#c8703a;opacity:0.55"></span><span class="sw disc" style="--c:#b9ae98;opacity:0.55"></span>Disc under a plot</td><td>A deposit, glowing in the colour of what it holds: blue-grey iron ore, black coal, orange copper ore or tan stone. It stays under whatever is built on it, and fades almost away once the deposit runs out. Shown on the map only.</td></tr>
   </table>
 

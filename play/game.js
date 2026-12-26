@@ -1695,6 +1695,17 @@ function edgeOf(m) {
   if (isGen(m)) return !m.on ? css.dim : m.state === 'starved' ? css.warn : m.state === 'working' || m.state === 'charging' ? css.ok : css.dim;
   return m.state === 'working' ? css.ok : m.state === 'full' ? css.warn : css.dim;
 }
+// In the walking view a building is a block with its picture on both of the sides you can see: the one
+// facing the lane and the near end. The belt hides the foot of the block, so the picture starts at FOOT.
+// Each is drawn once on a spare canvas, at about the size it will be seen, and copied to both sides.
+const TOP = 2.2, FOOT = 0.55, FACE = 512;
+let faceCv = null;
+function facePic(sl, si, edge, want) {
+  if (!faceCv) { faceCv = document.createElement('canvas'); faceCv.width = faceCv.height = FACE; }
+  const s = Math.round(Math.max(24, Math.min(FACE, want)));
+  treadorioTiles.draw(faceCv.getContext('2d'), sl.m.type, s / 2, s / 2, s, tileOf(sl, si, edge, s * (edge === css.bad ? 0.1 : 0.06)));
+  return s;
+}
 function drawFP() {
   const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
@@ -1733,10 +1744,22 @@ function drawFP() {
   ctx.globalAlpha = 1;
   quad([P(-0.78, 0, NEAR), P(0.78, 0, NEAR), P(0.78, 0, FAR), P(-0.78, 0, FAR)], css.haz);
   quad([P(-0.64, 0, NEAR), P(0.64, 0, NEAR), P(0.64, 0, FAR), P(-0.64, 0, FAR)], css.lane);
+  // The picture on the side facing the lane, in upright slices: the canvas can't draw a picture in
+  // perspective, but at one depth a slice is only scaled. z0 to z1 is the whole side, of which what is
+  // nearer than `from` is behind the eye.
+  const sideFace = (pic, x, z0, z1, from) => {
+    const X = z => cx + f * x / z, lo = Math.max(0, Math.min(X(from), X(z1))), hi = Math.min(w, Math.max(X(from), X(z1)));
+    const u = sx => Math.max(0, Math.min(1, (f * x / (sx - cx) - z0) / (z1 - z0))), n = Math.ceil((hi - lo) / 2);
+    for (let i = 0; i < n; i++) {
+      const a = lo + (hi - lo) * i / n, b = lo + (hi - lo) * (i + 1) / n, ua = Math.min(u(a), u(b)), ub = Math.max(u(a), u(b)), z = f * x / ((a + b) / 2 - cx);
+      const sx = (x < 0 ? ua : 1 - ub) * pic, sw = (ub - ua) * pic, y = hor + f * (camH - TOP) / z;      // the picture's left is the side's left as you see it
+      if (sw > 0) ctx.drawImage(faceCv, sx, 0, sw, pic, a, y, b - a, f * (TOP - FOOT) / z);
+    }
+  };
   // plots, far to near
   const here = sel(), mx1 = side * 2.6, mx2 = side * 4.6;
   const plots = S.slots.map((sl, si) => ({ sl, si, z: ahead(si * SPACING) })).filter(p => p.z < FAR).sort((a, b) => b.z - a.z);
-  for (const { sl, z } of plots) {
+  for (const { sl, si, z } of plots) {
     const m = sl.m, za = Math.max(NEAR, z - 1.5), zb = z + 1.5;
     if (sl.terrain) {
       ctx.globalAlpha = fog(z) * (sl.amount > 0 ? 0.45 : 0.15);
@@ -1744,14 +1767,20 @@ function drawFP() {
     }
     ctx.globalAlpha = fog(z);
     if (m) {
-      const edge = edgeOf(m), body = css.floor2;
-      quad([P(mx1, 0, za), P(mx1, 2.2, za), P(mx1, 2.2, zb), P(mx1, 0, zb)], body, edge, 2);
+      const edge = edgeOf(m), body = css.floor2, pic = facePic(sl, si, edge, f * (TOP - FOOT) / za * dpr);
+      quad([P(mx1, 0, za), P(mx1, TOP, za), P(mx1, TOP, zb), P(mx1, 0, zb)], body);
+      sideFace(pic, mx1, z - 1.5, zb, za);
+      quad([P(mx1, 0, za), P(mx1, TOP, za), P(mx1, TOP, zb), P(mx1, 0, zb)], null, edge, 2);
       if (z - 1.5 > NEAR) {
-        quad([P(mx1, 0, za), P(mx1, 2.2, za), P(mx2, 2.2, za), P(mx2, 0, za)], '#454d54', edge, 2);
+        const a = P(mx1, TOP, za), b = P(mx2, FOOT, za);
+        quad([P(mx1, 0, za), P(mx1, TOP, za), P(mx2, TOP, za), P(mx2, 0, za)], '#454d54');
+        ctx.drawImage(faceCv, 0, 0, pic, pic, Math.min(a[0], b[0]), a[1], Math.abs(b[0] - a[0]), b[1] - a[1]);
+        quad([P(mx1, 0, za), P(mx1, TOP, za), P(mx2, TOP, za), P(mx2, 0, za)], null, edge, 2);
         const fill = m.type === 'store' ? m.stock / storeCap(m) : !takesSpare(m) && m.state === 'working' ? m.prog : 0;
         if (fill > 0) {
-          ctx.globalAlpha = fog(z) * 0.35;
-          quad([P(mx1, 0, za), P(mx1, 2.2 * fill, za), P(mx2, 2.2 * fill, za), P(mx2, 0, za)], m.type === 'store' ? css.haz : css.ok);
+          const to = mx2 + (mx1 - mx2) * fill;       // along the foot, under the picture, starting at the end the belt never hides
+          ctx.globalAlpha = fog(z) * 0.6;
+          quad([P(mx2, 0, za), P(mx2, FOOT, za), P(to, FOOT, za), P(to, 0, za)], m.type === 'store' ? css.haz : css.ok);
         }
       }
     } else {
@@ -1788,7 +1817,7 @@ function drawFP() {
     c[0] = Math.max(sw / 2 + 12, Math.min(w - sw / 2 - 12, c[0])); c[1] = Math.max(sh / 2 + 76, c[1]);
     const edge = on ? css.haz : m ? edgeOf(m) : css.joint;
     ctx.globalAlpha = on ? 1 : fog(z);
-    ctx.strokeStyle = css.joint; ctx.lineWidth = Math.max(1, sw * 0.02); line(P(mx1, m ? 2.2 : 0, z), c);
+    ctx.strokeStyle = css.joint; ctx.lineWidth = Math.max(1, sw * 0.02); line(P(mx1, m ? TOP : 0, z), c);
     ctx.fillStyle = '#15181b'; ctx.fillRect(c[0] - sw / 2, c[1] - sh / 2, sw, sh);
     ctx.strokeStyle = edge; ctx.lineWidth = on ? 4 : 2; ctx.strokeRect(c[0] - sw / 2, c[1] - sh / 2, sw, sh);
     if (sw < 44) continue;
