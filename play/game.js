@@ -529,11 +529,11 @@ function fastKey() {
   if (!S.sped) {
     if (Date.now() - ui.fastAsk >= FAST_ASK) {
       ui.fastAsk = Date.now();
-      tell('F runs the game at 4 times speed. Using it turns off achievements in this game for good. Press F again to go ahead.');
+      tell('F runs the game at 4 times speed. Distance does not count while it is on, and using it turns off achievements in this game for good. Press F again to go ahead.');
       return;
     }
     S.sped = true; ui.fastAsk = 0; save();
-    tell('Running at 4 times speed. Achievements are now off in this game. Press F for normal speed.');
+    tell('Running at 4 times speed. Distance does not count meanwhile, and achievements are now off in this game. Press F for normal speed.');
   }
   ui.fast = !ui.fast;
 }
@@ -798,7 +798,8 @@ function advance(dt) {
   const d = S.mph * 0.44704 * dt;
   S.pos = mod(S.pos + S.dir * pace(S.dir) * dt, loopLen());
   if (scanning()) projLap(S.dir * pace(S.dir) * dt / loopLen());
-  S.walked += d; ui.session += d; S.t += dt;
+  if (!ui.fast) { S.walked += d; ui.session += d; }   // at 4 times speed it is not distance anybody walked
+  S.t += dt;
   S.payAcc = (S.payAcc || 0) + d * (S.incline || 0) / 100 * CLIMB_PAY;
   while (S.payAcc >= 1) { S.payAcc -= 1; S.credits++; }
   gridStep(dt); stockTick(dt);

@@ -298,6 +298,13 @@ test('share prices move with walking time only, the same way for the same seed, 
   }
 });
 
+test('distance does not count at 4 times speed, and the factory still runs', () => {
+  const g = loadGame(), S = g.init(), { ui } = g; ui.paused = false;
+  g.advance(0.1); const was = S.walked, t = S.t, pos = S.pos, ses = ui.session; assert.ok(was > 0);
+  ui.fast = true; g.advance(0.1); assert.equal(S.walked, was); assert.equal(ui.session, ses); assert.ok(S.t > t); assert.notEqual(S.pos, pos);
+  ui.fast = false; g.advance(0.1); assert.ok(S.walked > was);
+});
+
 test('Marathon counts every game, and Five miler only this one', () => {
   const g = loadGame(), S = g.init(), mi = 1609.344; g.player = { ach: {}, elsewhere: 25 * mi };
   S.walked = 1 * mi; g.achCheck(); assert.deepEqual(Object.keys(g.player.ach), []);
