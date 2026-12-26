@@ -12,7 +12,7 @@ import { loadGame } from '../test/load-game.js';
 const args = process.argv.slice(2), json = args.includes('--json'), [layouts = 10, bots = 4, incline = 0] = args.filter(a => a !== '--json').map(Number);
 if (![layouts, bots, incline].every(n => n >= 0) || bots < 1) { console.error('node dev/sim.js [layouts] [bots] [incline] [--json]'); process.exit(1); }
 // The bot lays no wires, so the sums for power are left out, which saves a third of the time.
-const g = loadGame(src => { const call = '\n  gridStep(dt);\n'; if (src.split(call).length !== 2) throw new Error('the call to gridStep in play/game.js has changed'); return src.replace(call, '\n'); });
+const g = loadGame(src => { const call = '\n  gridStep(dt); stockTick(dt);\n'; if (src.split(call).length !== 2) throw new Error('the call to gridStep in play/game.js has changed'); return src.replace(call, '\n  stockTick(dt);\n'); });
 const { RECIPES, ITEMS, ORDERS, ui } = g, RAW = ['ore','coal','cuore','stone'];
 const LAST = 10, CAP = 5*3600, DT = 0.5;      // stop once order 10 is filled, or after 5 h of walking
 const chain = it => { const out = []; const go = i => { if (RECIPES[i]) Object.keys(RECIPES[i].in).forEach(go); if (!out.includes(i)) out.push(i); }; go(it); return out; };
