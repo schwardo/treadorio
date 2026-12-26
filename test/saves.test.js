@@ -113,6 +113,20 @@ test('achievements belong to the player across games, and outlast them', async (
   assert.deepEqual((await as('ann', 'GET', H)).body.data.ach, { order1: 50, loop: 95 });
 });
 
+test('a game is told how far its player walked in their others, deleted and copied ones included', async () => {
+  const { as } = setup(), far = (walked, base) => ({ S: { ...factory(1).S, walked, ...(base ? { base: { walked: base } } : {}) } }), I = 'cccccccccc';
+  assert.equal((await as('ann', 'PUT', G, { prev: null, data: far(1000) })).body.elsewhere, 0);
+  assert.equal((await as('ann', 'PUT', H, { prev: null, data: far(5000, 4800) })).body.elsewhere, 1000);
+  assert.equal((await as('ann', 'GET', G)).body.data.elsewhere, 200, 'a copied game counts from the copy');
+  await as('bob', 'PUT', G, { prev: null, data: far(9) });
+  await as('ann', 'DELETE', G); await as('ann', 'DELETE', G);
+  assert.equal((await as('ann', 'GET', H)).body.data.elsewhere, 1000);
+  assert.equal((await as('ann', 'PUT', I, { prev: null, data: far(5) })).body.elsewhere, 1200);
+  await as('ann', 'PUT', G, { prev: null, data: far(1100) });            // saved again after being deleted: counted once
+  assert.equal((await as('ann', 'GET', H)).body.data.elsewhere, 1105);
+  assert.equal((await as('ann', 'GET', G)).body.data.elsewhere, 205);
+});
+
 test('an account from before games: its factory becomes the first game, once', async () => {
   const { files, as, old } = setup(), was = JSON.stringify({ at: 5, data: { S: factory(7).S, ach: { loop: 3 } } });
   files.set('players/ann.json', was);

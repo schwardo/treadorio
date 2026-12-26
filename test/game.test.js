@@ -298,6 +298,12 @@ test('share prices move with walking time only, the same way for the same seed, 
   }
 });
 
+test('Marathon counts every game, and Five miler only this one', () => {
+  const g = loadGame(), S = g.init(), mi = 1609.344; g.player = { ach: {}, elsewhere: 25 * mi };
+  S.walked = 1 * mi; g.achCheck(); assert.deepEqual(Object.keys(g.player.ach), []);
+  S.walked = 1.3 * mi; g.achCheck(); assert.deepEqual(Object.keys(g.player.ach), ['walk26']);
+});
+
 test('achievements for $25,000 in cash and $100,000 in shares', () => {
   const g = loadGame(), S = g.init(), by = id => g.ACH.find(a => a.id === id);
   S.credits = 25000; assert.equal(by('cash').have(), 25000); assert.equal(by('invest').have(), 0); assert.equal(by('invest').name, 'Wolf of Belt Street');

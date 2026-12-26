@@ -5,6 +5,7 @@
 //   saves/<code hash>.json              { at, data: { S } }
 //   players/<player>/games/<game>.json  { at, data: { S } }
 //   players/<player>/ach.json           achievements, written only when there is a new one
+//   players/<player>/walked.json        metres walked in games since deleted, by game
 //   limits/<day>/<address hash>/<code hash>   empty: a new code saved from that address that day
 import { createHash } from 'node:crypto';
 import '../../play/check.js';
@@ -44,7 +45,7 @@ export function addressKey(ip, day) {
   }
   return createHash('sha256').update(day + ' ' + a).digest('hex').slice(0, 32);
 }
-const gameDir = p => `players/${p}/games/`, gamePath = (p, g) => gameDir(p) + g + '.json', achPath = p => `players/${p}/ach.json`;
+const gameDir = p => `players/${p}/games/`, gamePath = (p, g) => gameDir(p) + g + '.json', achPath = p => `players/${p}/ach.json`, walkedPath = p => `players/${p}/walked.json`;
 // Accounts first held one factory, at players/<player>.json. It became the game with this id.
 export const firstGame = p => createHash('sha256').update('first game of ' + p).digest('hex').slice(0, 10);
 
@@ -72,6 +73,20 @@ export function makeHandlers(store, { now = Date.now, player = async () => null,
     }
     await store.write(`players/${p}/before-games.json`, text);
     await store.remove(old);
+  }
+  // Metres walked in a player's games other than g, for the achievement that counts them all. Deleted games
+  // count by what walked.json kept of them. Not worth failing to open a game over, so 0 if it cannot be had.
+  const walkedIn = S => Math.max(0, (S.walked || 0) - ((S.base && S.base.walked) || 0));   // a copied game counts from the copy
+  const goneOf = async p => { const d = parse(await store.read(walkedPath(p)) || '{}'); return d && typeof d === 'object' ? d : {}; };
+  async function elsewhere(p, g) {
+    try {
+      const all = await goneOf(p); delete all[g];
+      await Promise.all((await store.list(gameDir(p))).map(async path => {
+        const id = path.slice(gameDir(p).length, -5), doc = id !== g && GAME.test(id) ? await current(path) : null;
+        if (doc && doc.data && doc.data.S) all[id] = walkedIn(doc.data.S);
+      }));
+      return Object.values(all).reduce((n, m) => n + (Number.isFinite(m) ? m : 0), 0);
+    } catch (e) { return 0; }
   }
   const full = () => json(403, { error: `An account holds up to ${MAX_GAMES} games. Delete one first.` });
   const denied = () => json(401, { error: 'Sign in, or use a save code.' });
@@ -109,12 +124,13 @@ export function makeHandlers(store, { now = Date.now, player = async () => null,
     // Several new games sent at once can each have found room for one more: take this one back.
     if (p && !have && (await store.list(gameDir(p))).length > MAX_GAMES) { await store.remove(path); return full(); }
     if (p) await achAdd(p, body.data.ach);
-    return json(200, { at });
+    // A new game was never opened from here, so its page learns of the others now.
+    return json(200, p && !have ? { at, elsewhere: await elsewhere(p, path.slice(gameDir(p).length, -5)) } : { at });
   }
   async function getGame(p, g) {
     const doc = await current(gamePath(p, g));
     if (!doc) return json(404, { error: 'No such game.' });
-    doc.data.ach = await achOf(p);
+    [doc.data.ach, doc.data.elsewhere] = await Promise.all([achOf(p), elsewhere(p, g)]);
     return json(200, doc);
   }
 
@@ -163,6 +179,8 @@ export function makeHandlers(store, { now = Date.now, player = async () => null,
       const { p, id, q, bad } = await mine(request); if (bad) return bad;
       if (!id) return json(400, { error: 'Which game?' });
       if (q.get('player') !== p) return json(401, { error: 'This browser is signed in as someone else now.' });
+      const doc = await current(gamePath(p, id)), m = doc && doc.data && doc.data.S ? walkedIn(doc.data.S) : 0;
+      if (m) await store.write(walkedPath(p), JSON.stringify({ ...await goneOf(p), [id]: m }));   // first, so the miles cannot be lost
       await store.remove(gamePath(p, id));
       return json(200, { ok: true });
     },

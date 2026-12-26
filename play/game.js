@@ -480,11 +480,11 @@ const stalled = () => powered() && (S.proj.wait || 0) > 0;
    outlast any one factory; signed out, none are earned. Each has a target and a count so far, in
    the same unit. An imported factory counts only from the import: S.base holds its totals at that
    point, and S.had the one-off things it already met, which it can no longer earn. */
-let player = null;   // { id, name, provider, ach } while signed in
+let player = null;   // { id, name, provider, ach, elsewhere } while signed in; elsewhere is metres walked in their other games
 const since = k => (S[k] || 0) - ((S.base && S.base[k]) || 0), ordersSince = () => S.order.idx - ((S.base && S.base.orders) || 0);
 const endless = () => Math.max(0, S.order.idx - ORDERS.length) - Math.max(0, ((S.base && S.base.orders) || 0) - ORDERS.length);
 const mj = kj => { const v = (kj || 0) / 1000; return v < 10 ? (Math.floor(v * 10) / 10).toFixed(1) : String(Math.floor(v)); };
-const miles = () => since('walked') / 1609.344;
+const miles = () => since('walked') / 1609.344, allMiles = () => miles() + ((player && player.elsewhere) || 0) / 1609.344;
 const cycles = () => Math.floor(endless() / ENDLESS.length);
 const onPower = () => S.slots.filter(sl => crafts(sl.m) && sl.m.on).length;
 const money = v => '$' + Math.floor(v).toLocaleString('en-US');
@@ -505,7 +505,7 @@ const ACH = [
   { id: 'loop', name: 'The long way round', what: `Extend the loop to ${MAXSLOTS} plots`, need: MAXSLOTS, have: () => S.slots.length },
   { id: 'lane3', name: 'Three lanes', what: 'Build the third belt lane', need: 3, have: () => lanes().length },
   { id: 'walk5', name: 'Five miler', what: 'Walk 5 miles in this factory', need: 5, have: miles, fmt: v => v.toFixed(1) + ' mi' },
-  { id: 'walk26', name: 'Marathon', what: 'Walk 26.2 miles in this factory', need: 26.2, have: miles, fmt: v => v.toFixed(1) + ' mi' },
+  { id: 'walk26', name: 'Marathon', what: 'Walk 26.2 miles across all your games', need: 26.2, have: allMiles, fmt: v => v.toFixed(1) + ' mi' },
   { id: 'space', name: 'Special project (1 world)', what: 'See the special project through', need: 1, have: worldsDone, fmt: v => v + (v === 1 ? ' world' : ' worlds') },
 ];
 const achNeed = a => typeof a.need === 'function' ? a.need() : a.need;
@@ -1950,7 +1950,7 @@ function drawStats() {
   text(num, sx + tw - 10, sy + 18, strong, css.ink, 'right');
   const numW = ctx.measureText(num).width;
   ctx.font = strong; ctx.fillStyle = css.ink; ctx.textAlign = 'left';
-  const ttl = hov < 0 ? 'Scrapped to stop jams, all time' : `${cap(ITEMS[ids[hov]].name)} scrapped`, ttlW = Math.min(ctx.measureText(ttl).width, tw - 34 - numW);
+  const ttl = hov < 0 ? 'Scrapped to stop jams, this game' : `${cap(ITEMS[ids[hov]].name)} scrapped`, ttlW = Math.min(ctx.measureText(ttl).width, tw - 34 - numW);
   ctx.fillText(ttl, sx + 14, sy + 18, tw - 34 - numW);
   ctx.font = small; ctx.fillStyle = unl().market ? css.dim : css.haz;
   const note = !unl().market ? `Markets unlock at ${MARKET_SCRAP} scrapped${unl().store ? '' : ', after warehouses'}`
@@ -2411,7 +2411,7 @@ async function cloudPush() {
   cloud.busy = true;
   try {
     const r = await cloudCall('PUT', player ? null : cloud.code, { prev: cloud.at, data, player: player ? player.id : undefined });
-    if (r.status === 200) { cloud.at = r.body.at; cloud.sent = text; cloud.next = Date.now() + SAVE_EVERY; cloudRemember(); cloudSay('Saved to ' + (player ? 'your account' : 'the server, under the link in the address bar,') + ' at ' + new Date().toLocaleTimeString() + '.', 'Saved'); }
+    if (r.status === 200) { elseTake(r.body.elsewhere); cloud.at = r.body.at; cloud.sent = text; cloud.next = Date.now() + SAVE_EVERY; cloudRemember(); cloudSay('Saved to ' + (player ? 'your account' : 'the server, under the link in the address bar,') + ' at ' + new Date().toLocaleTimeString() + '.', 'Saved'); }
     else if (r.status === 409) {
       cloud.stale = r.body.at;
       cloudSay('This factory was saved from another browser, so this page has stopped saving.', 'Not saving', true); askStale();
@@ -2435,6 +2435,7 @@ function cloudApply(doc) {
   swap(doc.data.S); achTake(doc.data.ach);
   cloud.at = doc.at; cloud.stale = null; cloud.sent = JSON.stringify(cloudDoc()); save(); cloudRemember();
 }
+function elseTake(m) { if (player && Number.isFinite(m)) player.elsewhere = m; }
 // Achievements are the player's, so what another game earned joins what this browser knows of.
 function achTake(a) { if (player) player.ach = achClean(Object.assign({}, player.ach, a)); }
 function achClean(a) { const out = {}; for (const { id } of ACH) if (a && Number.isFinite(a[id])) out[id] = a[id]; return out; }
@@ -2500,6 +2501,7 @@ async function playerStart() {
 async function gameOpen() {
   let r = null; try { r = await cloudCall('GET', null); } catch (e) {}
   if (!r || (r.status === 200 && !goodSave(r.body))) return 0;
+  if (r.status === 200) elseTake(r.body.data.elsewhere);
   if (r.status === 200) { if (r.body.at !== cloud.at) cloudApply(r.body); else {
       achTake(r.body.data.ach);
       cloud.sent = JSON.stringify({ S: r.body.data.S, ach: achClean(r.body.data.ach) });   // only what the server lacks is worth a save

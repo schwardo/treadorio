@@ -23,7 +23,7 @@ The full rules are at [treador.io/rules](https://treador.io/rules/).
 
 On treador.io your factory saves itself to the server every 5 minutes while you walk, and whenever you stop or leave the page. The browser keeps its own copy every 10 seconds.
 
-- **Signed in**, you can keep up to 50 games, each at its own address (`play/#ID`) and listed on the landing page. Achievements are kept with the account, and only signed-in players earn them. An account is one provider's sign-in; two providers make two accounts.
+- **Signed in**, you can keep up to 50 games, each at its own address (`play/#ID`) and listed on the landing page. Achievements are kept with the account, and only signed-in players earn them. Marathon counts the miles from all of an account's games, so deleting a game first records its miles in `walked.json`. An account is one provider's sign-in; two providers make two accounts.
 - **Signed out**, it is saved under a private link, which is the page's address. Anyone with the link can open and change that factory. Starting a new game or opening somebody's link puts the present game by, and the landing page lists the ones this browser has had.
 - **Signing in while playing** copies that factory into the account as a new game. Opening a factory link while signed in offers a copy. The original is never changed, and achievements are not copied.
 
